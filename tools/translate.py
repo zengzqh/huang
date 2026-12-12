@@ -360,8 +360,8 @@ def translate(data, out, playtest=False):
             # inventory slot: it searches a free index, calls setItem for the
             # id dependent fields and updates the size counters.
             assert by_name['putItemToInven'] in functions
-            f.write(f'void playtest_put_item(State *s, u32 id) {{\n'
-                    f'    s->r[0] = id; s->r[1] = 1; s->r[2] = 0;\n'
+            f.write(f'void playtest_put_item(State *s, u32 id, u32 count) {{\n'
+                    f'    s->r[0] = id; s->r[1] = count; s->r[2] = 0;\n'
                     f'    g_{by_name["putItemToInven"]:x}(s);\n'
                     f'}}\n')
     print(f'Translated {len(functions)} functions, {sum(len(blocks[fn]) for fn in functions)} Thumb instructions.')

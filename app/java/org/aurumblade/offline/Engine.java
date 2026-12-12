@@ -31,8 +31,8 @@ abstract class Engine {
 
     // Implemented only in the --playtest build; the normal library has no
     // such symbols, so the panel never resolves or runs there.
-    native int weaponCount();
-    native void requestForge(long ptr, int which, int value, int option, int reforge);
+    native int itemCount(int category);
+    native void requestForge(long ptr, int category, int which, int value, int option, int reforge);
 
     private static native boolean playtestBuild();
 
@@ -45,8 +45,8 @@ abstract class Engine {
         }
     }
 
-    final void forge(int which, int value, int option, boolean reforge) {
-        if (handle != 0) requestForge(handle, which, value, option, reforge ? 1 : 0);
+    final void forge(int category, int which, int value, int option, boolean reforge) {
+        if (handle != 0) requestForge(handle, category, which, value, option, reforge ? 1 : 0);
     }
 
 

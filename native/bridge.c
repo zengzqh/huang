@@ -202,7 +202,7 @@ JNIEXPORT jlong JNICALL Java_org_aurumblade_offline_Engine_create(JNIEnv *env, j
 #ifdef PLAYTEST
 // The panel runs on the UI thread, but game state is only safe to touch from
 // the renderer thread. Queue the edit and apply it with the next frame.
-struct Edit { int kind; u32 which, value, option; };
+struct Edit { int kind; u32 category, which, value, option; };
 static struct Edit pending;
 
 static int take_edit(State *s) {
@@ -210,7 +210,7 @@ static int take_edit(State *s) {
     if (!e.kind) return 0;
     pending.kind = 0;
     if (e.kind == 1) playtest_reforge(s, e.value, e.option);
-    else playtest_give(s, e.which, e.value, e.option);
+    else playtest_give(s, e.category, e.which, e.value, e.option);
     return 1;
 }
 
@@ -219,15 +219,17 @@ JNIEXPORT jboolean JNICALL Java_org_aurumblade_offline_Engine_playtestBuild(JNIE
     return JNI_TRUE;
 }
 
-JNIEXPORT jint JNICALL Java_org_aurumblade_offline_Engine_weaponCount(JNIEnv *env, jobject self) {
+JNIEXPORT jint JNICALL Java_org_aurumblade_offline_Engine_itemCount(JNIEnv *env, jobject self, jint category) {
     (void)env; (void)self;
-    return (jint)playtest_weapon_count();
+    return (jint)playtest_item_count((u32)category);
 }
 
 JNIEXPORT void JNICALL Java_org_aurumblade_offline_Engine_requestForge(
-        JNIEnv *env, jobject self, jlong ptr, jint which, jint value, jint option, jint reforge) {
+        JNIEnv *env, jobject self, jlong ptr, jint category, jint which,
+        jint value, jint option, jint reforge) {
     (void)env; (void)self; (void)ptr;
-    pending = (struct Edit){reforge ? 1 : 2, (u32)which, (u32)value, (u32)option};
+    pending = (struct Edit){reforge ? 1 : 2, (u32)category, (u32)which,
+                            (u32)value, (u32)option};
 }
 #endif
 
