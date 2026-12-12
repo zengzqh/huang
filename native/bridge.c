@@ -202,15 +202,15 @@ JNIEXPORT jlong JNICALL Java_org_aurumblade_offline_Engine_create(JNIEnv *env, j
 #ifdef PLAYTEST
 // The panel runs on the UI thread, but game state is only safe to touch from
 // the renderer thread. Queue the edit and apply it with the next frame.
-struct Edit { int kind; u32 category, which, value, option; };
+struct Edit { int kind; u32 category, which, value, quantity, affixes[6]; };
 static struct Edit pending;
 
 static int take_edit(State *s) {
     struct Edit e = pending;
     if (!e.kind) return 0;
     pending.kind = 0;
-    if (e.kind == 1) playtest_reforge(s, e.value, e.option);
-    else playtest_give(s, e.category, e.which, e.value, e.option);
+    if (e.kind == 1) playtest_reforge(s, e.value, e.affixes);
+    else playtest_give(s, e.category, e.which, e.value, e.quantity, e.affixes);
     return 1;
 }
 
@@ -226,10 +226,16 @@ JNIEXPORT jint JNICALL Java_org_aurumblade_offline_Engine_itemCount(JNIEnv *env,
 
 JNIEXPORT void JNICALL Java_org_aurumblade_offline_Engine_requestForge(
         JNIEnv *env, jobject self, jlong ptr, jint category, jint which,
-        jint value, jint option, jint reforge) {
-    (void)env; (void)self; (void)ptr;
-    pending = (struct Edit){reforge ? 1 : 2, (u32)category, (u32)which,
-                            (u32)value, (u32)option};
+        jint value, jint quantity, jintArray affixes, jint reforge) {
+    (void)self; (void)ptr;
+    struct Edit edit = {reforge ? 1 : 2, (u32)category, (u32)which,
+                        (u32)value, (u32)quantity, {0, 1, 2, 3, 4, 5}};
+    if (affixes && (*env)->GetArrayLength(env, affixes) >= 6) {
+        jint options[6];
+        (*env)->GetIntArrayRegion(env, affixes, 0, 6, options);
+        for (unsigned i = 0; i < 6; ++i) edit.affixes[i] = (u32)options[i];
+    }
+    pending = edit;
 }
 #endif
 

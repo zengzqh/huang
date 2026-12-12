@@ -1,0 +1,64 @@
+#include <assert.h>
+#include <stdlib.h>
+#include "custom.h"
+
+_Noreturn void fail(State *s, const char *reason, u32 value) {
+    (void)s;
+    (void)reason;
+    (void)value;
+    abort();
+}
+
+// Isolate the playtest data helpers from the game's full runtime. The real
+// integration smoke test separately verifies the translated insertion routine.
+void playtest_put_item(State *s, u32 id, u32 count) {
+    u32 size = get8(s, ADDR_currentMainInvenSize);
+    for (u32 i = 0; i < size; ++i) {
+        u32 rec = ADDR_mainItemInven + i * 0x6a;
+        if (get16(s, rec) == id) {
+            put16(s, rec + 2, get16(s, rec + 2) + count);
+            return;
+        }
+    }
+    u32 rec = ADDR_mainItemInven + size * 0x6a;
+    put16(s, rec, id);
+    put16(s, rec + 2, count);
+    put8(s, ADDR_currentMainInvenSize, size + 1);
+}
+
+int main(void) {
+    State s = {0};
+    s.mem = calloc(1, MEM_SIZE);
+    assert(s.mem);
+
+    const u32 options[6] = {0, 6, 14, 22, 25, 27};
+    assert(playtest_give(&s, 0, 0, 1234, 1, options) == 0);
+    u32 rec = ADDR_mainItemInven;
+    for (u32 i = 0; i < 6; ++i) {
+        assert(get8(&s, rec + 0x18 + i) == options[i]);
+        assert(get16(&s, rec + 0x1e + 2 * i) == 1234);
+    }
+
+    for (u32 i = 0; i < 9; ++i) {
+        u32 row = ADDR_ITEM_USE_EFFECT_DATA + 8 * i;
+        put16(&s, row, 768 + i);
+        put16(&s, row + 4, 10 + i);
+        put16(&s, row + 6, 10 + i);
+    }
+    assert(playtest_give(&s, 2, 2, 8888, 7, options) == 0);
+    rec = ADDR_mainItemInven + 0x6a;
+    assert(get16(&s, rec) == 770 && get16(&s, rec + 2) == 7);
+    assert(get16(&s, rec + 6) == 8888);
+    u32 row = ADDR_ITEM_USE_EFFECT_DATA + 2 * 8;
+    assert(get16(&s, row + 4) == 8888 && get16(&s, row + 6) == 8888);
+
+    // A fresh game instance reloads the base table; the item record restores
+    // the custom dose on the first rendered frame.
+    put16(&s, row + 4, 2000);
+    put16(&s, row + 6, 2000);
+    playtest_refresh_potions(&s);
+    assert(get16(&s, row + 4) == 8888 && get16(&s, row + 6) == 8888);
+
+    free(s.mem);
+    return 0;
+}

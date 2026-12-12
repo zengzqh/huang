@@ -335,7 +335,7 @@ def translate(data, out, playtest=False):
         for sym in elf.get_section_by_name('.symtab').iter_symbols():
             if sym.name in ('m_aszLocalizedStr', 'nLocalizedStringIndex', 'myMoney', 'myGEM',
                             'mainItemInven', 'equipItemInven', 'currentMainInvenSize',
-                            'stuffItemInven', 'currentStuffInvenSize',
+                            'stuffItemInven', 'currentStuffInvenSize', 'ITEM_USE_EFFECT_DATA',
                             'unitIndex', 'heroStr', 'heroDex', 'heroInt', 'heroVit'):
                 h.write(f'#define ADDR_{sym.name} {sym["st_value"]:#x}u\n')
         h.write('enum Service {\n')

@@ -13,7 +13,12 @@ mkdir -p "$work"
 python3 tools/prepare.py "$work/gen" "$@"
 def=()
 extra=()
-if [[ ${1:-} == --playtest ]]; then def=(-DPLAYTEST); extra=(native/custom.c); fi
+if [[ ${1:-} == --playtest ]]; then
+    def=(-DPLAYTEST); extra=(native/custom.c)
+    "${CC:-cc}" -std=c11 -O1 -Wall -Wextra -Werror -Inative -I"$work/gen" \
+        tests/custom_playtest.c native/custom.c -o "$work/custom-playtest-test"
+    "$work/custom-playtest-test"
+fi
 "${CC:-cc}" -std=c11 -O1 -D_POSIX_C_SOURCE=200809L -fPIC -shared "${def[@]}" -Inative -I"$work/gen" \
     -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
     "$work/gen/game.c" native/{runtime,bridge}.c "${extra[@]}" tests/offscreen.c \
