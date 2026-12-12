@@ -1,6 +1,6 @@
 # 黄金之剑 · Android ARM64 离线版
 
-适配随仓库提供的《黄金之剑》（Aurum Blade 中文版 1.0.0）。安装文件为 [AurumBlade-Android14-arm64.apk](./AurumBlade-Android14-arm64.apk)。这是**非官方、自签名**的独立移植包，不是原版应用的覆盖更新。
+适配随仓库提供的《黄金之剑》（Aurum Blade 中文版 1.0.0）。安装文件在 [apk/](./apk/README.md)：普通版 `AurumBlade-Android14-arm64.apk`，离线内测版 `AurumBlade-Android14-arm64-playtest.apk`。这是**非官方、自签名**的独立移植包，不是原版应用的覆盖更新。
 
 ## 在手机上使用
 

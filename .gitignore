@@ -5,4 +5,5 @@ __pycache__/
 *.p12
 *.idsig
 *.apk
+!apk/*.apk
 .venv/
