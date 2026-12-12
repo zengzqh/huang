@@ -3,7 +3,7 @@
 | 文件 | 说明 | SHA256 |
 | --- | --- | --- |
 | [AurumBlade-Android14-arm64.apk](./AurumBlade-Android14-arm64.apk) | 普通版，包名 `org.aurumblade.offline`，标题“黄金之剑 64位” | `ff3a5ff8a37c94b73276581f45d641b2f98902863b8482528388415510e3aa94` |
-| [AurumBlade-Android14-arm64-playtest.apk](./AurumBlade-Android14-arm64-playtest.apk) | 离线内测版，包名 `org.aurumblade.offline.playtest`，标题“黄金之剑·内测” | `35fc4868ee86bd8533b0f03457624fd54db426e23762e2d99a802d978a9864ca` |
+| [AurumBlade-Android14-arm64-playtest.apk](./AurumBlade-Android14-arm64-playtest.apk) | 离线内测版，包名 `org.aurumblade.offline.playtest`，标题“黄金之剑·内测” | `c8d5930c1f103656f6504b8b0046fbba4c31bac70222d61d6873857542b1139c` |
 
 - 两个包可同时安装，存档互相独立。
 - 内测版：新角色赠送 1,000 金币 / 1,000 钻石，每次成功购买道具后金币与钻石自动刷新为 **9,999,999**。

@@ -10,8 +10,8 @@ static u32 affix = 3, amount = 300;
 // Ordinary ITEM_DATA weapon ids offered by the panel.
 static const u32 weapon_ids[] = {1, 4, 7, 10, 13, 16, 20, 24, 28, 32, 38};
 
-// The upgrade wallet is a 32-bit counter at [hero+0xc0]; the two 16-bit values
-// next to it are the skill points of the same character record.
+// The upgrade wallet 属性点 is a 32-bit counter at [hero+0xc0]; the stat screen
+// prints it as STAT POINT.
 void playtest_points(State *s) {
     // ADDR_unitIndex is the address of unitIndex[0]: it holds the hero record.
     const u32 hero = get32(s, ADDR_unitIndex);
@@ -25,10 +25,10 @@ void playtest_points(State *s) {
         if (get16(s, fields[i]) < 999) put16(s, fields[i], 999);
 }
 
-// 附加词条 only: the five id bytes are at 0x14..0x18 and each listed id takes
-// its amount from 0x1e + 2*i. The requirement fields (0x6/0x8/0xa/0xe) and the
-// base attack range stay exactly as the game rolled them, so nothing here can
-// make an item unusable.
+// Rewrite one item record: 0x14/0x16 are the min/max attack the tooltip shows
+// as 攻击力, 0x18 is the first 附加词条 id (its amount follows at 0x1e) and
+// 0x6/0x8/0xa/0xe are the STR/DEX/INT/VIT requirements, cleared so a forged
+// weapon is usable at once. Level requirement goes to 1 as well.
 static void customise(State *s, u32 rec) {
     put16(s, rec + 0x6, 0);
     put16(s, rec + 0x8, 0);
