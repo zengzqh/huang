@@ -17,6 +17,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.widget.FrameLayout;
+import android.widget.Button;
 import android.window.OnBackInvokedDispatcher;
 
 import javax.microedition.khronos.egl.EGLConfig;
@@ -34,11 +35,22 @@ public final class GameActivity extends Activity {
         frame.setBackgroundColor(Color.BLACK);
         view = new GameView();
         frame.addView(view, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        if (Engine.PLAYTEST) frame.addView(forgeButton(), new FrameLayout.LayoutParams(-2, -2,
+                Gravity.TOP | Gravity.START));
         setContentView(frame);
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::confirmExit);
         }
+    }
+
+    // 内测版专属：左上角“工坊”按钮，打开自定义武器/词条面板。
+    private Button forgeButton() {
+        Button button = new Button(this);
+        button.setText("工坊");
+        button.setAlpha(0.75f);
+        button.setOnClickListener(v -> ForgeDialog.show(this, view.game));
+        return button;
     }
 
     private void confirmExit() {
@@ -82,10 +94,10 @@ public final class GameActivity extends Activity {
         view.play(hasWindowFocus());
     }
 
-    private final class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
+    final class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         private static final int HEIGHT = 320;
         private final int canvasWidth;
-        private final AndroidEngine game = new AndroidEngine(GameActivity.this);
+        final AndroidEngine game = new AndroidEngine(GameActivity.this);
         private final SparseArray<Point> fingers = new SparseArray<>(2);
         private boolean playing;
         private volatile boolean failed;
@@ -183,6 +195,7 @@ public final class GameActivity extends Activity {
 
         @Override public boolean onTouchEvent(MotionEvent event) {
             if (!playing || failed) return true;
+
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_CANCEL: releaseFingers(); break;
                 case MotionEvent.ACTION_DOWN:

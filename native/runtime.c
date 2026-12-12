@@ -2,6 +2,9 @@
 // the game stack. Convert them explicitly; in particular, don't cast pointers,
 // varargs, timeval, or floating point arguments to their LP64 equivalents.
 #include "platform.h"
+#ifdef PLAYTEST
+#include "custom.h"
+#endif
 
 #define GL_GLEXT_PROTOTYPES 1
 #include <GLES/gl.h>
@@ -362,7 +365,13 @@ void service(State *s, enum Service op) {
     case SYS_glTexEnvfv: glTexEnvfv(a, b, region(s, c, 16)); break;
     case SYS_glTexEnvi: glTexEnvi(a, b, c); break;
     case SYS_glTexParameterf: glTexParameterf(a, b, fp(c)); break;
-    case SYS_glTexParameteri: glTexParameteri(a, b, c); break;
+    case SYS_glTexParameteri:
+        // The game asks for nearest filtering once per texture. In the
+        // playtest build answer with linear filtering so the 2012 sprites
+        // stay smooth on a modern, much higher density panel.
+        glTexParameteri(a, b, s->sharpen && a == 0x0de1 &&
+                                   (b == 0x2800 || b == 0x2801) ? 0x2601 : c);
+        break;
     case SYS_glTranslatef: glTranslatef(fp(a), fp(b), fp(c)); break;
     case SYS_glVertexPointer: glVertexPointer(a, b, c, region(s, d, 32)); break;
     case SYS_glViewport: glViewport(a, b, c, d); break;
@@ -393,6 +402,9 @@ void run_game(State *s, int action, i32 x, i32 y) {
     switch (action) {
     case 0:
         memcpy(s->mem + DATA_START, initial_data, sizeof initial_data);
+#ifdef PLAYTEST
+        s->sharpen = 1;
+#endif
         put32(s, 0x1000, (u32)(uintptr_t)s ^ (u32)time(NULL));
         s->r[13] = INITIAL_SP;
         s->random = 0x1234abcd330eULL;
@@ -402,8 +414,16 @@ void run_game(State *s, int action, i32 x, i32 y) {
         s->r[2] = 0;
         game_screen(s);
         game_init(s);
+
         break;
-    case 1: game_draw(s); break;
+    case 1:
+        game_draw(s);
+#ifdef PLAYTEST
+        // 属性点, 技能点 and the stat ceiling are refreshed every frame so a
+        // reloaded or levelled character always has the full wallet.
+        playtest_points(s);
+#endif
+        break;
     case 2: game_down(s); break;
     case 3: game_move(s); break;
     case 4: game_up(s); break;

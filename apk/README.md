@@ -3,10 +3,11 @@
 | 文件 | 说明 | SHA256 |
 | --- | --- | --- |
 | [AurumBlade-Android14-arm64.apk](./AurumBlade-Android14-arm64.apk) | 普通版，包名 `org.aurumblade.offline`，标题“黄金之剑 64位” | `ff3a5ff8a37c94b73276581f45d641b2f98902863b8482528388415510e3aa94` |
-| [AurumBlade-Android14-arm64-playtest.apk](./AurumBlade-Android14-arm64-playtest.apk) | 离线内测版，包名 `org.aurumblade.offline.playtest`，标题“黄金之剑·内测” | `768583b96d2e1d3df1b332ad68dba42e2ae087686bc52a7053ac148e6cafb138` |
+| [AurumBlade-Android14-arm64-playtest.apk](./AurumBlade-Android14-arm64-playtest.apk) | 离线内测版，包名 `org.aurumblade.offline.playtest`，标题“黄金之剑·内测” | `35fc4868ee86bd8533b0f03457624fd54db426e23762e2d99a802d978a9864ca` |
 
 - 两个包可同时安装，存档互相独立。
 - 内测版：新角色赠送 1,000 金币 / 1,000 钻石，每次成功购买道具后金币与钻石自动刷新为 **9,999,999**。
+- 内测版左上角“工坊”按钮：自定义武器与词条数值、一键改背包数值，升级点为 **9,999,999**，并启用线性过滤的画质增强。
 - Android 14（目标 API 34）、仅 `arm64-v8a`、自签名；不访问网络，不提供真实内购。
 - 在 GitHub 页面点开文件后选择 **Download** 即可下载；手机浏览器打开会自动触发下载。
 - 直接安装 APK 时需允许“安装未知来源应用”。存档在应用私有目录，卸载或清除数据会丢失进度。

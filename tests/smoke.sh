@@ -11,9 +11,12 @@ if [[ ${1:-} == --playtest ]]; then work+=-playtest; fi
 rm -rf "$work"
 mkdir -p "$work"
 python3 tools/prepare.py "$work/gen" "$@"
-"${CC:-cc}" -std=c11 -O1 -D_POSIX_C_SOURCE=200809L -fPIC -shared -Inative -I"$work/gen" \
+def=()
+extra=()
+if [[ ${1:-} == --playtest ]]; then def=(-DPLAYTEST); extra=(native/custom.c); fi
+"${CC:-cc}" -std=c11 -O1 -D_POSIX_C_SOURCE=200809L -fPIC -shared "${def[@]}" -Inative -I"$work/gen" \
     -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
-    "$work/gen/game.c" native/{runtime,bridge}.c tests/offscreen.c \
+    "$work/gen/game.c" native/{runtime,bridge}.c "${extra[@]}" tests/offscreen.c \
     -Wl,--no-undefined -Wl,--wrap=gettimeofday -Wl,--wrap=time -lGLESv1_CM -lEGL -lm \
     -o "$work/libaurum.so"
 "$JAVA_HOME/bin/javac" -encoding UTF-8 -d "$work" app/java/org/aurumblade/offline/Engine.java tests/Smoke.java

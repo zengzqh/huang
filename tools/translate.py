@@ -333,7 +333,10 @@ def translate(data, out, playtest=False):
         h.write('#pragma once\n#include "machine.h"\n')
         h.write(f'#define DATA_START {start:#x}u\n')
         for sym in elf.get_section_by_name('.symtab').iter_symbols():
-            if sym.name in ('m_aszLocalizedStr', 'nLocalizedStringIndex', 'myMoney', 'myGEM'):
+            if sym.name in ('m_aszLocalizedStr', 'nLocalizedStringIndex', 'myMoney', 'myGEM',
+                            'mainItemInven', 'equipItemInven', 'currentMainInvenSize',
+                            'stuffItemInven', 'currentStuffInvenSize',
+                            'unitIndex', 'heroStr', 'heroDex', 'heroInt', 'heroVit'):
                 h.write(f'#define ADDR_{sym.name} {sym["st_value"]:#x}u\n')
         h.write('enum Service {\n')
         for name in sorted(hooks):
@@ -352,4 +355,13 @@ def translate(data, out, playtest=False):
             f.write(functions[fn])
         for label, fn in roots.items():
             f.write(f'void game_{label}(State *s) {{ g_{fn:x}(s); }}\n')
+        if playtest:
+            # Use the game's own insertion routine instead of hand-building an
+            # inventory slot: it searches a free index, calls setItem for the
+            # id dependent fields and updates the size counters.
+            assert by_name['putItemToInven'] in functions
+            f.write(f'void playtest_put_item(State *s, u32 id) {{\n'
+                    f'    s->r[0] = id; s->r[1] = 1; s->r[2] = 0;\n'
+                    f'    g_{by_name["putItemToInven"]:x}(s);\n'
+                    f'}}\n')
     print(f'Translated {len(functions)} functions, {sum(len(blocks[fn]) for fn in functions)} Thumb instructions.')

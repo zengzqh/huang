@@ -29,6 +29,27 @@ abstract class Engine {
     private native void step(long ptr, int action, int x, int y);
     private native void dispose(long ptr);
 
+    // Implemented only in the --playtest build; the normal library has no
+    // such symbols, so the panel never resolves or runs there.
+    native int weaponCount();
+    native void requestForge(long ptr, int which, int value, int option, int reforge);
+
+    private static native boolean playtestBuild();
+
+    static final boolean PLAYTEST = isPlaytest();
+    private static boolean isPlaytest() {
+        try {
+            return playtestBuild();
+        } catch (UnsatisfiedLinkError e) {
+            return false;  // normal build: the panel is never offered
+        }
+    }
+
+    final void forge(int which, int value, int option, boolean reforge) {
+        if (handle != 0) requestForge(handle, which, value, option, reforge ? 1 : 0);
+    }
+
+
     final void start(int width, int height) {
         close();
         handle = create();

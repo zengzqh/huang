@@ -34,14 +34,17 @@ work="build/android$suffix"
 rm -rf "$work"
 mkdir -p "$work"/{java,dex,lib/arm64-v8a}
 python3 tools/prepare.py "$work/gen" "$@"
+defined=()
+if [[ $# == 1 ]]; then defined=(-DPLAYTEST); fi
 flags=(-std=c11 -O2 -DNDEBUG -fPIC -fvisibility=hidden -ffixed-x18 -fstack-protector-strong
        -Inative -I"$work/gen")
-"$ANDROID_CC" "${flags[@]}" -c "$work/gen/game.c" -o "$work/game.o"
-for part in runtime bridge; do
-    "$ANDROID_CC" "${flags[@]}" -Wall -Wextra -Werror -c "native/$part.c" -o "$work/$part.o"
+"$ANDROID_CC" "${flags[@]}" "${defined[@]}" -c "$work/gen/game.c" -o "$work/game.o"
+if [[ $# == 1 ]]; then parts=(runtime bridge custom); else parts=(runtime bridge); fi
+for part in "${parts[@]}"; do
+    "$ANDROID_CC" "${flags[@]}" "${defined[@]}" -Wall -Wextra -Werror -c "native/$part.c" -o "$work/$part.o"
 done
 "$ANDROID_CC" -shared -Wl,-soname,libaurum.so -Wl,--no-undefined -Wl,-z,max-page-size=16384 \
-    -Wl,-z,relro,-z,now,-z,noexecstack -Wl,-s "$work"/{game,runtime,bridge}.o \
+    -Wl,-z,relro,-z,now,-z,noexecstack -Wl,-s $(for part in game "${parts[@]}"; do echo "$work/$part.o"; done) \
     -lGLESv1_CM -lm -o "$work/lib/arm64-v8a/libaurum.so"
 
 javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$BT/core-lambda-stubs.jar:$API" \

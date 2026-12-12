@@ -1,4 +1,7 @@
 #include "platform.h"
+#ifdef PLAYTEST
+#include "custom.h"
+#endif
 #include <jni.h>
 #include <stdlib.h>
 
@@ -196,16 +199,54 @@ JNIEXPORT jlong JNICALL Java_org_aurumblade_offline_Engine_create(JNIEnv *env, j
     return (jlong)(uintptr_t)s;
 }
 
+#ifdef PLAYTEST
+// The panel runs on the UI thread, but game state is only safe to touch from
+// the renderer thread. Queue the edit and apply it with the next frame.
+struct Edit { int kind; u32 which, value, option; };
+static struct Edit pending;
+
+static int take_edit(State *s) {
+    struct Edit e = pending;
+    if (!e.kind) return 0;
+    pending.kind = 0;
+    if (e.kind == 1) playtest_reforge(s, e.value, e.option);
+    else playtest_give(s, e.which, e.value, e.option);
+    return 1;
+}
+
+JNIEXPORT jboolean JNICALL Java_org_aurumblade_offline_Engine_playtestBuild(JNIEnv *env, jobject self) {
+    (void)env; (void)self;
+    return JNI_TRUE;
+}
+
+JNIEXPORT jint JNICALL Java_org_aurumblade_offline_Engine_weaponCount(JNIEnv *env, jobject self) {
+    (void)env; (void)self;
+    return (jint)playtest_weapon_count();
+}
+
+JNIEXPORT void JNICALL Java_org_aurumblade_offline_Engine_requestForge(
+        JNIEnv *env, jobject self, jlong ptr, jint which, jint value, jint option, jint reforge) {
+    (void)env; (void)self; (void)ptr;
+    pending = (struct Edit){reforge ? 1 : 2, (u32)which, (u32)value, (u32)option};
+}
+#endif
+
 JNIEXPORT void JNICALL Java_org_aurumblade_offline_Engine_step(
         JNIEnv *env, jobject self, jlong ptr, jint action, jint x, jint y) {
     State *s = (State *)(uintptr_t)ptr;
     s->bridge->env = env;
     s->bridge->engine = self;
-    if (setjmp(s->on_error) == 0) run_game(s, action, x, y);
+    if (setjmp(s->on_error) == 0) {
+#ifdef PLAYTEST
+        take_edit(s);
+#endif
+        run_game(s, action, x, y);
+    }
     else exception(env, s->error);
     s->bridge->env = NULL;
     s->bridge->engine = NULL;
 }
+
 
 JNIEXPORT void JNICALL Java_org_aurumblade_offline_Engine_dispose(JNIEnv *env, jobject self, jlong ptr) {
     (void)env;

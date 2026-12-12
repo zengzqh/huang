@@ -19,6 +19,8 @@ typedef struct {
     uint8_t *mem;
     struct Bridge *bridge;
     uint64_t random;
+    // --playtest only: smooth the nearest-neighbour sprite upscaling.
+    int sharpen;
     jmp_buf on_error;
     char error[160];
     u32 last_fn;
