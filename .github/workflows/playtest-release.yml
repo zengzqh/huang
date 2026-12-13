@@ -48,10 +48,12 @@ jobs:
           fi
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
-          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
-          if [[ -x "$sdkmanager" ]]; then yes | "$sdkmanager" --licenses >/dev/null; fi
+          sdkmanager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -perm -u+x 2>/dev/null | sort -V | tail -n1 || true)"
+          if [[ -n "$sdkmanager" ]]; then
+            yes | "$sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
           if [[ ! -x "$sdk/build-tools/34.0.0/aapt2" || ! -f "$sdk/platforms/android-34/android.jar" ]]; then
-            test -x "$sdkmanager"
+            if [[ -z "$sdkmanager" ]]; then echo 'sdkmanager is unavailable' >&2; exit 1; fi
             "$sdkmanager" 'platforms;android-34' 'build-tools;34.0.0'
           fi
           if [[ -d "$sdk/ndk" ]]; then
