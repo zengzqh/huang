@@ -1,0 +1,9 @@
+/build/
+__pycache__/
+*.jks
+*.keystore
+*.p12
+*.idsig
+*.apk
+!apk/*.apk
+.venv/

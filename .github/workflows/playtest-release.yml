@@ -1,0 +1,108 @@
+name: Build and publish playtest APK
+
+on:
+  push:
+    branches:
+      - arena/1b6263f9-huang
+    paths:
+      - '.github/workflows/playtest-release.yml'
+      - 'app/**'
+      - 'native/**'
+      - 'tools/**'
+      - 'build.sh'
+      - 'assets.zip'
+      - 'lib+其他.zip'
+      - 'README.md'
+      - 'tests/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Find Android SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$sdk" ]]; then
+            echo 'GitHub runner did not provide ANDROID_HOME or ANDROID_SDK_ROOT' >&2
+            exit 1
+          fi
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          sdkmanager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -perm -u+x 2>/dev/null | sort -V | tail -n1 || true)"
+          if [[ -n "$sdkmanager" ]]; then
+            yes | "$sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+          if [[ ! -x "$sdk/build-tools/34.0.0/aapt2" || ! -f "$sdk/platforms/android-34/android.jar" ]]; then
+            if [[ -z "$sdkmanager" ]]; then echo 'sdkmanager is unavailable' >&2; exit 1; fi
+            "$sdkmanager" 'platforms;android-34' 'build-tools;34.0.0'
+          fi
+          if [[ -d "$sdk/ndk" ]]; then
+            ndk="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          else
+            ndk=''
+          fi
+          if [[ -z "$ndk" ]]; then
+            sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+            test -x "$sdkmanager"
+            "$sdkmanager" 'ndk;27.2.12479018'
+            ndk="$sdk/ndk/27.2.12479018"
+          fi
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_CC=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
+          echo 'BUILD_TOOLS_VERSION=34.0.0' >> "$GITHUB_ENV"
+
+      - name: Install translator dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Build signed ARM64 playtest APK
+        run: |
+          ./build.sh --playtest
+          cp AurumBlade-Android14-arm64-playtest.apk apk/AurumBlade-Android14-arm64-playtest.apk
+          sha256sum apk/AurumBlade-Android14-arm64-playtest.apk | tee /tmp/playtest.sha256
+
+      - name: Publish APK to the GitHub Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="playtest-${GITHUB_SHA::12}"
+          hash="$(cut -d ' ' -f1 /tmp/playtest.sha256)"
+          notes=$(cat <<EOF
+          内测工坊更新版，基于提交 ${GITHUB_SHA} 构建。
+
+          包含多种武器类型、每件装备最多 6 个原生词条槽、可自定义药水回复量和堆叠数量。
+          原游戏装备记录最多保存 6 条词条（28 种可选），不是 28 种同时写入。
+          由于本次由 GitHub Actions 新生成签名证书，覆盖安装旧版可能提示签名不一致；请先卸载旧内测包再安装。
+
+          SHA256: ${hash}
+          EOF
+          )
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" apk/AurumBlade-Android14-arm64-playtest.apk --clobber
+          else
+            gh release create "$tag" apk/AurumBlade-Android14-arm64-playtest.apk \
+              --target "$GITHUB_SHA" \
+              --title '黄金之剑内测版 · 工坊更新' \
+              --notes "$notes"
+          fi
