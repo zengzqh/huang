@@ -197,6 +197,9 @@ static u32 crop(State *s, u32 src, u32 x, u32 y, u32 w, u32 h) {
 void service(State *s, enum Service op) {
     u32 *r = s->r;
     const u32 a = r[0], b = r[1], c = r[2], d = r[3];
+    // Only the window is high-resolution. Texture-backed effect buffers
+    // retain their original dimensions and orthographic coordinates.
+    const u32 scale = s->framebuffer ? 1 : s->screen_scale;
     switch (op) {
     case SYS___aeabi_idiv:
     case SYS___aeabi_idivmod: {
@@ -359,7 +362,7 @@ void service(State *s, enum Service op) {
     case SYS_glPopMatrix: glPopMatrix(); break;
     case SYS_glPushMatrix: glPushMatrix(); break;
     case SYS_glRotatef: glRotatef(fp(a), fp(b), fp(c), fp(d)); break;
-    case SYS_glScissor: glScissor(a, b, c, d); break;
+    case SYS_glScissor: glScissor(a * scale, b * scale, c * scale, d * scale); break;
     case SYS_glTexCoordPointer: glTexCoordPointer(a, b, c, region(s, d, 32)); break;
     case SYS_glTexEnvf: glTexEnvf(a, b, fp(c)); break;
     case SYS_glTexEnvfv: glTexEnvfv(a, b, region(s, c, 16)); break;
@@ -374,7 +377,7 @@ void service(State *s, enum Service op) {
         break;
     case SYS_glTranslatef: glTranslatef(fp(a), fp(b), fp(c)); break;
     case SYS_glVertexPointer: glVertexPointer(a, b, c, region(s, d, 32)); break;
-    case SYS_glViewport: glViewport(a, b, c, d); break;
+    case SYS_glViewport: glViewport(a * scale, b * scale, c * scale, d * scale); break;
     case SYS_glDeleteTextures: glDeleteTextures(a, region(s, b, 4 * a)); break;
     case SYS_glGenTextures: glGenTextures(a, region(s, b, 4 * a)); break;
     case SYS_glTexImage2D: {
@@ -383,10 +386,28 @@ void service(State *s, enum Service op) {
                      region(s, arg(s, 8), pixel_bytes(s, d, h)));
         break;
     }
-    case SYS_glReadPixels:
-        glReadPixels(a, b, c, d, arg(s, 4), arg(s, 5), region(s, arg(s, 6), pixel_bytes(s, c, d)));
+    case SYS_glReadPixels: {
+        u32 bytes = pixel_bytes(s, c, d);
+        u32 *pixels = region(s, arg(s, 6), bytes);
+        if (scale == 1) {
+            glReadPixels(a, b, c, d, arg(s, 4), arg(s, 5), pixels);
+        } else {
+            // The guest expects one RGBA word per logical pixel even when
+            // capturing a transition from the doubled window surface.
+            u32 *hi = calloc(bytes, 4);
+            if (!hi) fail(s, "screen capture allocation", bytes);
+            glReadPixels(a * 2, b * 2, c * 2, d * 2, GL_RGBA, GL_UNSIGNED_BYTE, hi);
+            for (u32 y = 0; y < d; y++)
+                for (u32 x = 0; x < c; x++)
+                    pixels[y * c + x] = hi[y * 4 * c + x * 2];
+            free(hi);
+        }
         break;
-    case SYS_glBindFramebufferOES: glBindFramebufferOES(a, b); break;
+    }
+    case SYS_glBindFramebufferOES:
+        glBindFramebufferOES(a, b);
+        s->framebuffer = b;
+        break;
     case SYS_glBindRenderbufferOES: glBindRenderbufferOES(a, b); break;
     case SYS_glCheckFramebufferStatusOES: r[0] = glCheckFramebufferStatusOES(a); break;
     case SYS_glFramebufferTexture2DOES: glFramebufferTexture2DOES(a, b, c, d, arg(s, 4)); break;

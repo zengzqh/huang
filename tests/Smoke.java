@@ -86,13 +86,14 @@ public class Smoke extends Engine {
         };
     }
     void snapshot(String name) throws Exception {
-        int[] pixels = rgb(WIDTH, HEIGHT);
-        BufferedImage out = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
+        int w = WIDTH * SCALE, h = HEIGHT * SCALE;
+        int[] pixels = rgb(w, h);
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         int seen = 0;
         for (int i = 0; i < pixels.length; ++i) {
             int p = pixels[i];
             if ((p & 0xffffff) != 0) seen++;
-            out.setRGB(i % WIDTH, HEIGHT - 1 - i / WIDTH, ((p & 255) << 16) | (p & 0xff00) | ((p >>> 16) & 255));
+            out.setRGB(i % w, h - 1 - i / w, ((p & 255) << 16) | (p & 0xff00) | ((p >>> 16) & 255));
         }
         ImageIO.write(out, "png", new File(output, name + ".png"));
         System.out.println("frame " + frame + " " + name + ": " + seen + " non-black pixels");
@@ -106,7 +107,22 @@ public class Smoke extends Engine {
         }
     }
     void run(String token) throws Exception {
-        if (token.startsWith("@")) snapshot(token.substring(1));
+        if (token.equals("mod")) {
+            if (!PLAYTEST) return;
+            int[] stats = new int[7];
+            if (!character(stats, false)) throw new AssertionError("Character not loaded");
+            System.out.println("frame stats: " + Arrays.toString(stats));
+            stats[0] = 123;
+            stats[1] = 12;
+            stats[2] = 42;
+            stats[3] = 98765;
+            stats[4] = 300;
+            if (!character(stats, true)) throw new AssertionError("MOD edit rejected");
+            draw(2);
+            int[] updated = new int[7];
+            if (!character(updated, false) || !Arrays.equals(stats, updated))
+                throw new AssertionError("MOD mismatch " + Arrays.toString(updated));
+        } else if (token.startsWith("@")) snapshot(token.substring(1));
         else if (token.contains(",")) {
             String[] xy = token.split(",");
             int x = Integer.parseInt(xy[0]), y = Integer.parseInt(xy[1]);
@@ -117,7 +133,7 @@ public class Smoke extends Engine {
         } else draw(Integer.parseInt(token));
     }
     public static void main(String[] args) throws Exception {
-        if (!setup(WIDTH, HEIGHT)) throw new IllegalStateException("No GLES 1.x EGL pbuffer");
+        if (!setup(WIDTH * SCALE, HEIGHT * SCALE)) throw new IllegalStateException("No GLES 1.x EGL pbuffer");
         Smoke test = new Smoke(new File(args[0]), new File(args[1]));
         try {
             test.start(WIDTH, HEIGHT);

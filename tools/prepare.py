@@ -53,6 +53,11 @@ def strings(data):
 
 def prepare(out, playtest=False):
     out.mkdir(parents=True, exist_ok=True)
+    manifest = Path('app/AndroidManifest.xml').read_text(encoding='utf-8')
+    if playtest:
+        manifest = manifest.replace('    <application ',
+            '    <uses-permission android:name="android.permission.INTERNET" />\n    <application ')
+    (out / 'AndroidManifest.xml').write_text(manifest, encoding='utf-8')
     values = out / 'res/values'
     values.mkdir(parents=True, exist_ok=True)
     title = '黄金之剑·内测' if playtest else '黄金之剑 64位'

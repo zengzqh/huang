@@ -59,6 +59,28 @@ int main(void) {
     playtest_refresh_potions(&s);
     assert(get16(&s, row + 4) == 8888 && get16(&s, row + 6) == 8888);
 
+    i32 stats[7] = {0};
+    assert(!playtest_stats(&s, stats, 0));
+    const u32 hero = HEAP_BASE;
+    put32(&s, ADDR_unitIndex, hero);
+    put32(&s, hero + 0x1c, 150);
+    put32(&s, hero + 0x20, 290);
+    put32(&s, hero + 0x28, 120);
+    put32(&s, hero + 0x88, 11);
+    put16(&s, hero + 0x90, 1);
+    assert(playtest_stats(&s, stats, 0));
+    stats[0] = 200;
+    stats[2] = 201;
+    assert(!playtest_stats(&s, stats, 1));
+    assert(get32(&s, hero + 0x1c) == 150); // no partial edit
+    stats[2] = 1;
+    assert(playtest_stats(&s, stats, 1));
+    assert(get32(&s, hero + 0x88) == 11);
+    stats[2] = 42;
+    assert(playtest_stats(&s, stats, 1));
+    assert(get32(&s, hero + 0x88) == 0 && get32(&s, hero + 0x8c) == 29284);
+    stats[0] = 291;
+    assert(!playtest_stats(&s, stats, 1));
     free(s.mem);
     return 0;
 }

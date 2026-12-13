@@ -3,7 +3,7 @@ name: Build and publish playtest APK
 on:
   push:
     branches:
-      - arena/1b6263f9-huang
+      - arena/03802c00-huang
     paths:
       - '.github/workflows/playtest-release.yml'
       - 'app/**'
@@ -89,11 +89,13 @@ jobs:
           tag="playtest-${GITHUB_SHA::12}"
           hash="$(cut -d ' ' -f1 /tmp/playtest.sha256)"
           notes=$(cat <<EOF
-          内测工坊更新版，基于提交 ${GITHUB_SHA} 构建。
+          MOD 与 WebDAV 内测版，基于提交 ${GITHUB_SHA} 构建。
 
-          包含多种武器类型、每件装备最多 6 个原生词条槽、可自定义药水回复量和堆叠数量。
-          原游戏装备记录最多保存 6 条词条（28 种可选），不是 28 种同时写入。
-          由于本次由 GitHub Actions 新生成签名证书，覆盖安装旧版可能提示签名不一致；请先卸载旧内测包再安装。
+          - 可拖动 MOD 菜单：修改生命、魔法、等级、金币与技能点，保留装备工坊。
+          - 双倍渲染分辨率，最高 1136×640。
+          - 手动上传存档：先在游戏内 SAVE，再通过 MOD 菜单上传到 HTTPS WebDAV 目录。仅支持上传，不支持云端恢复。
+
+          注意：本包使用新签名，可能无法覆盖旧内测版。卸载会删除本地存档，未备份前请勿卸载。
 
           SHA256: ${hash}
           EOF
@@ -103,6 +105,6 @@ jobs:
           else
             gh release create "$tag" apk/AurumBlade-Android14-arm64-playtest.apk \
               --target "$GITHUB_SHA" \
-              --title '黄金之剑内测版 · 工坊更新' \
+              --title '黄金之剑内测版 · MOD 悬浮菜单、WebDAV 备份与双倍渲染' \
               --notes "$notes"
           fi

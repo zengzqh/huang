@@ -24,7 +24,8 @@ fi
     "$work/gen/game.c" native/{runtime,bridge}.c "${extra[@]}" tests/offscreen.c \
     -Wl,--no-undefined -Wl,--wrap=gettimeofday -Wl,--wrap=time -lGLESv1_CM -lEGL -lm \
     -o "$work/libaurum.so"
-"$JAVA_HOME/bin/javac" -encoding UTF-8 -d "$work" app/java/org/aurumblade/offline/Engine.java tests/Smoke.java
+"$JAVA_HOME/bin/javac" -encoding UTF-8 -d "$work" app/java/org/aurumblade/offline/{Engine,WebDav}.java tests/{Smoke,WebDavTest}.java
+"$JAVA_HOME/bin/java" -cp "$work" org.aurumblade.offline.WebDavTest
 
 # Token format: frame count, x,y[,held frames] for a tap, @name for a PNG.
 # New game > enter slot 1 > start > intro > tutorial battle > save in town.
@@ -62,7 +63,7 @@ for width in 480 568; do
     grep -Fq '保存完毕' "$folder/new.log"
     [[ $(wc -c < "$folder/files/save0") == 18840 ]]
     run load 139 "$cx,160" 4 "$menu,135" 6 @slots "$cx,89" 60 @loaded 42,215,11 @walk \
-        18,15 7 "$((cx-110)),75" 6 @stats
+        18,15 7 "$((cx-110)),75" 6 @stats mod
     grep -Fq 'asset res/mapData/mapData_3.dat' "$folder/load.log"
     grep -Fq '西蒙的房子' "$folder/load.log"
     grep -Fq 'LV 1' "$folder/load.log"

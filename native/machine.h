@@ -21,6 +21,7 @@ typedef struct {
     uint64_t random;
     // --playtest only: smooth the nearest-neighbour sprite upscaling.
     int sharpen;
+    u32 screen_scale, framebuffer;
     jmp_buf on_error;
     char error[160];
     u32 last_fn;

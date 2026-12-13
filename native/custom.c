@@ -146,3 +146,43 @@ u32 playtest_item_count(u32 kind) {
     item_list(kind, &count);
     return count;
 }
+
+// unitIndex[0] is the controlled character. Match levelUp's three EXP
+// curves without granting repeated level-up rewards when changing level.
+static u32 next_exp(u32 level) {
+    if (level <= 20) return level * (9 * (level + 1) + 11);
+    if (level < 30) return level * (level + 1) * (level / 2);
+    return level * (level + 1) * (level / 3) + 4000;
+}
+
+int playtest_stats(State *s, i32 values[7], int apply) {
+    u32 hero = get32(s, ADDR_unitIndex);
+    if (hero < 0x1000 || hero > MEM_SIZE - 0xc8) return 0;
+    i32 hp = get32(s, hero + 0x1c), max_hp = get32(s, hero + 0x20);
+    i32 mp = get32(s, hero + 0x24), max_mp = get32(s, hero + 0x28);
+    i32 level = get16(s, hero + 0x90);
+    if (hp <= 0 || max_hp <= 0 || max_mp < 0 || level < 1 || level > 200) return 0;
+    if (!apply) {
+        values[0] = hp;
+        values[1] = mp;
+        values[2] = level;
+        values[3] = get32(s, ADDR_myMoney);
+        values[4] = get32(s, hero + 0xc4);
+        values[5] = max_hp;
+        values[6] = max_mp;
+        return 1;
+    }
+    if (values[0] < 1 || values[0] > max_hp || values[1] < 0 || values[1] > max_mp ||
+        values[2] < 1 || values[2] > 200 || values[3] < 0 || values[3] > 9999999 ||
+        values[4] < 0 || values[4] > 9999999) return 0;
+    put32(s, hero + 0x1c, values[0]);
+    put32(s, hero + 0x24, values[1]);
+    if (level != values[2]) {
+        put16(s, hero + 0x90, values[2]);
+        put32(s, hero + 0x88, 0);
+        put32(s, hero + 0x8c, next_exp(values[2]));
+    }
+    put32(s, ADDR_myMoney, values[3]);
+    put32(s, hero + 0xc4, values[4]);
+    return 1;
+}

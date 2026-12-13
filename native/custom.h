@@ -9,3 +9,6 @@ u32 playtest_give(State *s, u32 kind, u32 which, u32 value, u32 quantity,
 void playtest_reforge(State *s, u32 value, const u32 *affixes);
 u32 playtest_item_count(u32 kind);
 void playtest_put_item(State *s, u32 id, u32 count);
+
+// hp, mp, level, gold, skill points, max hp, max mp
+int playtest_stats(State *s, i32 values[7], int apply);

@@ -16,7 +16,8 @@ def verify(apk, aapt, playtest=False):
                      "native-code: 'arm64-v8a'"):
         assert expected in info, info
     assert [p for p in info.splitlines() if p.startswith('uses-permission')] == [
-        "uses-permission: name='android.permission.VIBRATE'"]
+        "uses-permission: name='android.permission.VIBRATE'"] + (
+        ["uses-permission: name='android.permission.INTERNET'"] if playtest else [])
     path = 'lib/arm64-v8a/libaurum.so'
     with ZipFile(apk) as z, ZipFile('assets.zip') as assets:
         assert z.testzip() is None
@@ -46,8 +47,9 @@ def verify(apk, aapt, playtest=False):
         symbols = {s.name for s in lib.get_section_by_name('.dynsym').iter_symbols()}
         for method in ('create', 'step', 'dispose'):
             assert 'Java_org_aurumblade_offline_Engine_' + method in symbols
+        assert ('Java_org_aurumblade_offline_Engine_character' in symbols) == playtest
         assert not symbols.intersection({'socket', 'connect', 'dlopen'})
-    print('OK: API 34, ARM64 only, GLES 1.1, 3181 original game assets, offline permissions')
+    print('OK: API 34, ARM64 only, GLES 1.1, 3181 original game assets, expected permissions')
 
 
 if __name__ == '__main__':

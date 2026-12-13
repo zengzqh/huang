@@ -1,5 +1,7 @@
 # 安装包下载
 
+> 本页已有安装包不含本次 MOD 悬浮菜单、双倍渲染及 WebDAV 上传功能。请从当前源码执行 `./build.sh --playtest` 构建。
+
 | 文件 | 说明 | SHA256 |
 | --- | --- | --- |
 | [下载最新内测版（GitHub Release 资产）](https://github.com/zengzqh/huang/releases/download/playtest-077945dbc580/AurumBlade-Android14-arm64-playtest.apk) | 内测工坊更新版，API 34、arm64-v8a | `0bdfda945ca8d1e0849af5a9e1a8ad8bd7a741cc5b777327697e495689ceec8e` |

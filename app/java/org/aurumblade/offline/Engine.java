@@ -25,12 +25,17 @@ abstract class Engine {
 
     Engine(File files) { this.files = files; }
 
-    private native long create();
+    private native long create(int scale);
     private native void step(long ptr, int action, int x, int y);
     private native void dispose(long ptr);
 
     // Implemented only in the --playtest build; the normal library has no
     // such symbols, so the panel never resolves or runs there.
+    private native boolean character(long ptr, int[] fields, boolean apply);
+    final boolean character(int[] fields, boolean apply) {
+        return PLAYTEST && handle != 0 && character(handle, fields, apply);
+    }
+
     native int itemCount(int category);
     native void requestForge(long ptr, int category, int which, int value, int quantity,
                              int[] affixes, int reforge);
@@ -38,6 +43,7 @@ abstract class Engine {
     private static native boolean playtestBuild();
 
     static final boolean PLAYTEST = isPlaytest();
+    static final int SCALE = PLAYTEST ? 2 : 1;
     private static boolean isPlaytest() {
         try {
             return playtestBuild();
@@ -53,7 +59,7 @@ abstract class Engine {
 
     final void start(int width, int height) {
         close();
-        handle = create();
+        handle = create(SCALE);
         step(handle, 0, width, height);
     }
 

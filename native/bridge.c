@@ -175,13 +175,14 @@ static void exception(JNIEnv *env, const char *message) {
     }
 }
 
-JNIEXPORT jlong JNICALL Java_org_aurumblade_offline_Engine_create(JNIEnv *env, jobject self) {
+JNIEXPORT jlong JNICALL Java_org_aurumblade_offline_Engine_create(JNIEnv *env, jobject self, jint scale) {
     State *s = calloc(1, sizeof *s);
     if (!s || !(s->mem = calloc(1, MEM_SIZE)) || !(s->bridge = calloc(1, sizeof *s->bridge))) {
         destroy(s);
         exception(env, "cannot allocate game memory");
         return 0;
     }
+    s->screen_scale = scale == 2 ? 2 : 1;
     jclass cls = (*env)->GetObjectClass(env, self);
 #define METHOD(name, sig) do { \
         s->bridge->name = (*env)->GetMethodID(env, cls, #name, sig); \
@@ -212,6 +213,18 @@ static int take_edit(State *s) {
     if (e.kind == 1) playtest_reforge(s, e.value, e.affixes);
     else playtest_give(s, e.category, e.which, e.value, e.quantity, e.affixes);
     return 1;
+}
+
+// Called synchronously on GameView's GL thread, including while paused.
+JNIEXPORT jboolean JNICALL Java_org_aurumblade_offline_Engine_character(
+        JNIEnv *env, jobject self, jlong ptr, jintArray fields, jboolean apply) {
+    (void)self;
+    jint values[7];
+    if (!ptr || !fields || (*env)->GetArrayLength(env, fields) != 7) return JNI_FALSE;
+    if (apply) (*env)->GetIntArrayRegion(env, fields, 0, 7, values);
+    if (!playtest_stats((State *)(uintptr_t)ptr, values, apply)) return JNI_FALSE;
+    if (!apply) (*env)->SetIntArrayRegion(env, fields, 0, 7, values);
+    return JNI_TRUE;
 }
 
 JNIEXPORT jboolean JNICALL Java_org_aurumblade_offline_Engine_playtestBuild(JNIEnv *env, jobject self) {

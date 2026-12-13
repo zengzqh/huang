@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export LC_ALL=C.UTF-8
 # The test app has its own Android identity and save directory. Keep the
-# native JNI class names identical and leave billing/network code disabled.
+# native JNI class names identical and leave legacy billing/network code disabled.
 suffix=''
 manifest_flags=()
 if [[ $# == 1 && $1 == --playtest ]]; then
@@ -53,7 +53,7 @@ javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$BT/core-lambda-stubs.
     "$work"/java/org/aurumblade/offline/*.class
 "$BT/aapt2" compile --dir "$work/gen/res" -o "$work/res.zip"
 # SoundPool/MediaPlayer open the original MP3s by file descriptor (stored, not deflated).
-"$BT/aapt2" link -I "$API" --manifest app/AndroidManifest.xml -A "$work/gen/assets" \
+"$BT/aapt2" link -I "$API" --manifest "$work/gen/AndroidManifest.xml" -A "$work/gen/assets" \
     "${manifest_flags[@]}" -0 mp3 -0 arsc -o "$work/unsigned.apk" "$work/res.zip"
 python3 - "$work" <<'PY'
 import sys
