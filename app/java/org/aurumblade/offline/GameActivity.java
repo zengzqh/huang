@@ -73,8 +73,6 @@ public final class GameActivity extends Activity {
         view.play(resumed && focused);
     }
 
-    void resumeLocal() { view.play(resumed && hasWindowFocus()); }
-
     @Override protected void onDestroy() {
         if (lan != null) lan.destroy();
         super.onDestroy();
@@ -134,7 +132,6 @@ public final class GameActivity extends Activity {
         };
 
         void play(boolean active) {
-            if (active && lan != null && lan.guest()) return;
             if (playing == active || failed) return;
             playing = active;
             if (active) {

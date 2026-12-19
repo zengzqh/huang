@@ -10,7 +10,7 @@ manifest_flags=()
 if [[ $# == 1 && $1 == --playtest ]]; then
     suffix=-playtest
     manifest_flags=(--rename-manifest-package org.aurumblade.offline.playtest
-                    --replace-version --version-name 1.0.0-arm64-playtest)
+                    --replace-version --version-code 10002 --version-name 1.0.0-arm64-duo)
 elif [[ $# != 0 ]]; then
     echo "Usage: $0 [--playtest]" >&2
     exit 2

@@ -9,7 +9,15 @@ public final class LanTest implements LanLink.Events {
     public void listening(int port) { events.add(port); }
     public void connected(boolean ready) { events.add(ready ? 1 : 0); }
     public void error(String reason) { events.add(-1); }
-    public void received(LanLink.Frame frame) { events.add(frame.state[2] + frame.jpeg[0]); }
+    private static void checkPlayer(LanLink link, int slot, int hp) throws Exception {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (System.nanoTime() < until) {
+            int[] other = link.sample();
+            if (other != null && other[LanLink.SLOT] == slot && other[LanLink.HP] == hp) return;
+            Thread.sleep(10);
+        }
+        throw new AssertionError("missing remote hero");
+    }
     private int next() throws Exception {
         Integer n = events.poll(5, TimeUnit.SECONDS);
         if (n == null) throw new AssertionError("timeout");
@@ -30,18 +38,23 @@ public final class LanTest implements LanLink.Events {
                 client.expect(-1);
             }
             try (LanLink guest = new LanLink(client)) {
-                guest.controls = 18;
                 guest.join(local, port, 123456);
                 host.expect(1);
                 client.expect(1);
-                for (int i = 0; i < 2; i++) {
-                    server.offer(new LanLink.Frame(568, new int[]{0, 3, 44, 88, 0, 0, 0}, new byte[]{7}));
-                    client.expect(51);
-                }
-                if (server.sample() != 18) throw new AssertionError("Guest actions missing");
+                int[] one = new int[LanLink.WORDS], two = new int[LanLink.WORDS];
+                one[LanLink.SLOT] = 1;
+                two[LanLink.SLOT] = 3;
+                one[LanLink.HP] = 290;
+                two[LanLink.HP] = 711;
+                server.offer(one);
+                guest.offer(two);
+                checkPlayer(server, 3, 711);
+                checkPlayer(guest, 1, 290);
+                guest.idle();
+                checkPlayer(server, 0, 0);
             }
             host.expect(0);
-            if (server.sample() != -1) throw new AssertionError("Disconnected guest still active");
+            if (server.sample() != null) throw new AssertionError("Disconnected guest still active");
         }
     }
 }

@@ -182,7 +182,6 @@ JNIEXPORT jlong JNICALL Java_org_aurumblade_offline_Engine_create(JNIEnv *env, j
         exception(env, "cannot allocate game memory");
         return 0;
     }
-    s->coop.controls = -1;
     s->screen_scale = scale == 2 ? 2 : 1;
     jclass cls = (*env)->GetObjectClass(env, self);
 #define METHOD(name, sig) do { \
@@ -217,19 +216,24 @@ static int take_edit(State *s) {
 }
 
 JNIEXPORT void JNICALL Java_org_aurumblade_offline_Engine_coopFrame(
-        JNIEnv *env, jobject self, jlong ptr, jint controls, jintArray result) {
+        JNIEnv *env, jobject self, jlong ptr, jint role, jintArray peer, jintArray result) {
     (void)self;
     State *s = (State *)(uintptr_t)ptr;
-    if (!s || !result || (*env)->GetArrayLength(env, result) != 7) return;
-    // Only five buttons cross the network. No peer-supplied positions,
-    // damage, save data or guest memory addresses are accepted.
-    s->coop.controls = controls < 0 ? -1 : controls & 31;
-    if (controls < 0) s->coop.active = 0;
-    i32 x = get32(s, ADDR_g_nCameraX), y = get32(s, ADDR_g_nCameraY);
-    jint values[] = {s->coop.menu, s->coop.slot, s->coop.x - x, s->coop.y - y,
-                     s->coop.cooldown, s->coop.target_x - x, s->coop.target_y - y};
-    s->coop.menu = 0;
-    (*env)->SetIntArrayRegion(env, result, 0, 7, values);
+    if (!s || !result || (*env)->GetArrayLength(env, result) != PARTY_WORDS) return;
+    Party *p = &s->coop;
+    if (role != p->role) {
+        memset(p->local, 0, sizeof p->local);
+        p->role = role;
+    }
+    if (role && peer && (*env)->GetArrayLength(env, peer) == PARTY_WORDS)
+        (*env)->GetIntArrayRegion(env, peer, 0, PARTY_WORDS, p->remote);
+    else p->remote[1] = 0;
+    p->local[0] = p->menu;
+    p->local[1] = p->slot;
+    p->local[11] = get32(s, ADDR_g_nCameraX);
+    p->local[12] = get32(s, ADDR_g_nCameraY);
+    p->menu = 0;
+    (*env)->SetIntArrayRegion(env, result, 0, PARTY_WORDS, p->local);
 }
 
 // Called synchronously on GameView's GL thread, including while paused.

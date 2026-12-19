@@ -13,6 +13,15 @@ typedef int32_t i32;
 enum { MEM_SIZE = 32 << 20, HEAP_BASE = 0x220000, HEAP_END = 31 << 20,
        INITIAL_SP = MEM_SIZE - 64, MAX_BLOCKS = 8192 };
 
+// Fixed-width co-op snapshots. Only scalars, never native or guest pointers.
+enum { PARTY_HEADER = 13, PARTY_ENEMIES = 40, PARTY_STRIDE = 8,
+       PARTY_WORDS = PARTY_HEADER + PARTY_ENEMIES * PARTY_STRIDE };
+typedef struct {
+    int menu, slot, role, map;
+    u32 generation;
+    i32 local[PARTY_WORDS], remote[PARTY_WORDS], applied[PARTY_ENEMIES];
+} Party;
+
 typedef struct { u32 start, end; } Block;
 typedef struct {
     u32 r[15], nz, carry, overflow;
@@ -22,9 +31,7 @@ typedef struct {
     // --playtest only: smooth the nearest-neighbour sprite upscaling.
     int sharpen;
     u32 screen_scale, framebuffer;
-    struct {
-        int menu, slot, controls, active, map, x, y, cooldown, target_x, target_y;
-    } coop;
+    Party coop;
     jmp_buf on_error;
     char error[160];
     u32 last_fn;

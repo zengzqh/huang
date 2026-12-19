@@ -195,7 +195,7 @@ def playtest_call(caller, callee, call):
     if caller in ('gameTitleTouch', 'gameTitleKey') and callee == 'setGameStatusGameMenu':
         return call + ' s->coop.menu = 1;'
     if caller == 'updateGamePlaying' and callee == 'updateOurLeader':
-        return call + ' playtest_companion(s);'
+        return call + ' playtest_party_tick(s);'
     if caller == 'updateGamePlaying' and callee == 'setNewUnitAndItem':
         return call + ' playtest_starter(s);'
 
@@ -341,7 +341,7 @@ def translate(data, out, playtest=False):
                             'mainItemInven', 'equipItemInven', 'currentMainInvenSize',
                             'stuffItemInven', 'currentStuffInvenSize', 'ITEM_USE_EFFECT_DATA',
                             'unitIndex', 'unitIndexCount', 'currentFieldMap', 'fieldMap',
-                            'currentSavePos', 'g_nCameraX', 'g_nCameraY',
+                            'currentSavePos', 'heroID', 'g_nCameraX', 'g_nCameraY',
                             'heroStr', 'heroDex', 'heroInt', 'heroVit'):
                 h.write(f'#define ADDR_{sym.name} {sym["st_value"]:#x}u\n')
         h.write('enum Service {\n')
@@ -362,8 +362,31 @@ def translate(data, out, playtest=False):
         for label, fn in roots.items():
             f.write(f'void game_{label}(State *s) {{ g_{fn:x}(s); }}\n')
         if playtest:
-            assert by_name['normalHitUnit'] in functions
-            f.write(f'void playtest_hit(State *s) {{ g_{by_name["normalHitUnit"]:x}(s); }}\n')
+            # Mirror the normalHitUnit defeat path for a shared kill. All
+            # parameters are local, including the unit and quest event id.
+            for name in ('isBoss', 'getRewardFromTarget', 'putEvent', 'setUnitStatus', 'setDamagePrint'):
+                assert by_name[name] in functions
+            f.write(f"""
+void playtest_damage(State *s, u32 unit, u32 amount) {{
+    u32 *r = s->r;
+    r[0] = 0; r[1] = get16(s, unit + 0x92); r[2] = get16(s, unit + 0x94); r[3] = amount;
+    g_{by_name['setDamagePrint']:x}(s);
+    if (get32(s, unit + 0x1c)) return;
+    r[0] = unit;
+    g_{by_name['isBoss']:x}(s);
+    if (!r[0]) {{
+        r[0] = unit;
+        g_{by_name['getRewardFromTarget']:x}(s);
+        r[13] -= 8;
+        put32(s, r[13], get16(s, unit + 2));
+        r[0] = ADDR_fieldMap; r[1] = 2; r[2] = 11; r[3] = 7;
+        g_{by_name['putEvent']:x}(s);
+        r[13] += 8;
+    }}
+    r[0] = unit; r[1] = 4;
+    g_{by_name['setUnitStatus']:x}(s);
+}}
+""")
             # Use the game's own insertion routine instead of hand-building an
             # inventory slot: it searches a free index, calls setItem for the
             # id dependent fields and updates the size counters.

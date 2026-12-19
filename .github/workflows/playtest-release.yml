@@ -83,6 +83,9 @@ jobs:
       - name: Build signed ARM64 playtest APK
         run: |
           ./build.sh --playtest
+          cc -std=c11 -O1 -Wall -Wextra -Werror -Inative -Ibuild/android-playtest/gen \
+            tests/custom_playtest.c native/custom.c -o build/test/custom
+          build/test/custom
           cp AurumBlade-Android14-arm64-playtest.apk apk/AurumBlade-Android14-arm64-playtest.apk
           sha256sum apk/AurumBlade-Android14-arm64-playtest.apk | tee /tmp/playtest.sha256
 
@@ -95,12 +98,13 @@ jobs:
           tag="playtest-${GITHUB_SHA::12}"
           hash="$(cut -d ' ' -f1 /tmp/playtest.sha256)"
           notes=$(cat <<EOF
-          局域网合作与 WebDAV 分项还原内测版，基于提交 ${GITHUB_SHA} 构建。
+          局域网双英雄独立存档内测版，基于提交 ${GITHUB_SHA} 构建。
 
           - 可拖动 MOD 菜单：修改生命、魔法、等级、金币与技能点，保留装备工坊。
           - 双倍渲染分辨率，最高 1136×640。
           - WebDAV：MOD 中按角色槽 1/2/3、仓库、钱包、设置多选备份或还原。还原需提供目录和 ZIP 文件名，会重启游戏。
-          - 局域网合作（实验）：两台手机连接同一可信 Wi-Fi，进入标题后选局域网。提供方用新游戏或继续游戏选槽，进入可操作地图后展示房间码。接受方选择附近存档、输入房间码，独立操控战灵移动和攻击。共享视野，进度只由提供方保存。
+          - 双英雄联机（实验）：两台设备安装本版，连接同一可信 Wi-Fi。在标题或 MOD 中进入局域网。提供方进地图后显示六位房间码；接受方选附近房间并输入房间码，使用自己的角色。旧战灵版不兼容。
+          - 独立视角、生命、装备、背包及成长。同地图可看见队友，匹配到的敌人共享伤害与击杀。不同剧情或刷怪进度可能无法完全同步。两人都需各自在本机 SAVE。
 
           注意：本包使用新签名，可能无法覆盖旧内测版。卸载会删除本地存档，未备份前请勿卸载。
 
@@ -112,6 +116,6 @@ jobs:
           else
             gh release create "$tag" apk/AurumBlade-Android14-arm64-playtest.apk \
               --target "$GITHUB_SHA" \
-              --title '黄金之剑内测版 · 双人局域网合作与 WebDAV 分项还原' \
+              --title '黄金之剑内测版 · 双英雄联机 · 独立视角与独立存档' \
               --notes "$notes"
           fi

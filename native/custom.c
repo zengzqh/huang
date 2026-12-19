@@ -186,67 +186,127 @@ int playtest_stats(State *s, i32 values[7], int apply) {
     return 1;
 }
 
-// Player 2 is a summoned spirit, not a second unitIndex[0]. It has its own
-// position and attack timer; the summoner owns kills, drops and progression.
-// Only called during an actual leader tick (never menus, cutscenes or loading).
-static int walkable(State *s, int x, int y) {
-    // cPtO divides pixels by 18; checkPositionMove uses a 51-row tile stride.
-    if (x < 0 || y < 0) return 0;
+// The two engines each own a full hero. Match only enemies in the same map,
+// pool slot, type and difficulty. Generation acknowledgements separate a
+// despawned monster from another monster reusing its pool slot.
+enum { KIND, GENERATION, X, Y, HP, MAX_HP, DEALT, PARTNER };
+
+static int tile(State *s, int x, int y) {
+    if (x < 0 || y < 0 || x >= 18 * 51 || y >= 18 * 51) return -1;
     x /= 18;
     y /= 18;
-    return (u32)x < get8(s, ADDR_fieldMap + 0x5155) && (u32)y < get8(s, ADDR_fieldMap + 0x5156) &&
-           get8(s, ADDR_fieldMap + 13 + 51 * x + y) == 0;
+    if ((u32)x >= get8(s, ADDR_fieldMap + 0x5155) || (u32)y >= get8(s, ADDR_fieldMap + 0x5156)) return -1;
+    return 51 * x + y;
 }
 
-void playtest_companion(State *s) {
-    u32 hero = get32(s, ADDR_unitIndex), slot = get8(s, ADDR_currentSavePos);
-    if (!hero || slot >= 3 || (i32)get32(s, hero + 0x1c) <= 0) return;
-    s->coop.slot = slot + 1;
-    int keys = s->coop.controls;
-    if (keys < 0) return;
-    int hx = (int16_t)get16(s, hero + 0x92), hy = (int16_t)get16(s, hero + 0x94);
-    int map = get16(s, ADDR_currentFieldMap);
-    if (!s->coop.active || map != s->coop.map || abs(s->coop.x - hx) > 175 || abs(s->coop.y - hy) > 124) {
-        s->coop.active = 1;
-        s->coop.map = map;
-        s->coop.x = walkable(s, hx + 24, hy) ? hx + 24 : hx;
-        s->coop.y = hy;
-        s->coop.cooldown = 0;
+// Follow the provider's enemy position, but never overwrite a local player,
+// another occupied tile, a wall or a scripted teleport. Both AIs still tick.
+static void align_enemy(State *s, u32 unit, i32 *mine, const i32 *other) {
+    int src = tile(s, mine[X], mine[Y]), dst = tile(s, other[X], other[Y]);
+    if (src < 0 || dst < 0 || get8(s, ADDR_fieldMap + 13 + dst)) return;
+    u32 grid = ADDR_fieldMap + 0x472c, id = get8(s, unit);
+    if (src != dst) {
+        if (get8(s, grid + src) != id || get8(s, grid + dst) != 255) return;
+        put8(s, grid + src, 255);
+        put8(s, grid + dst, id);
     }
-    int dx = !!(keys & 2) - !!(keys & 1), dy = !!(keys & 8) - !!(keys & 4);
-    int speed = dx && dy ? 3 : 4;
-    int x = s->coop.x + dx * speed, y = s->coop.y + dy * speed;
-    if (abs(x - hx) <= 170 && walkable(s, x, s->coop.y)) s->coop.x = x;
-    if (abs(y - hy) <= 120 && walkable(s, s->coop.x, y)) s->coop.y = y;
-    if (s->coop.cooldown) --s->coop.cooldown;
-    if (!(keys & 16) || s->coop.cooldown) return;
+    put16(s, unit + 0x92, other[X]);
+    put16(s, unit + 0x94, other[Y]);
+}
 
-    // Same enemy group and dead-state check as hitSwordAttack. Select the
-    // closest living hostile within a 96-pixel spell radius.
-    u32 target = 0, count = get8(s, ADDR_unitIndexCount + 1);
-    int best = 96 * 96 + 1;
-    for (u32 i = 0; i < count && i < 40; ++i) {
-        u32 enemy = get32(s, ADDR_unitIndex + 0xa0 + 4 * i);
-        if (!enemy || get8(s, enemy + 0x96) == 4 || (i32)get32(s, enemy + 0x1c) <= 0) continue;
-        int ex = (int16_t)get16(s, enemy + 0x92), ey = (int16_t)get16(s, enemy + 0x94);
-        int a = ex - s->coop.x, b = ey - s->coop.y;
-        if (abs(a) > 96 || abs(b) > 96 || a * a + b * b >= best) continue;
-        best = a * a + b * b;
-        target = enemy;
-        s->coop.target_x = ex;
-        s->coop.target_y = ey;
-    }
-    if (!target) return;
-    s->coop.cooldown = 12;
-    // The hook runs inside translated code. Preserve the caller's registers
-    // and flags around the original damage / quest / loot resolver.
+static void apply_damage(State *s, u32 unit, int damage) {
+    // Called from translated updateGamePlaying: preserve its live registers.
     u32 regs[15], nz = s->nz, carry = s->carry, overflow = s->overflow;
     memcpy(regs, s->r, sizeof regs);
-    s->r[0] = hero;
-    s->r[1] = target;
-    playtest_hit(s);
+    playtest_damage(s, unit, damage);
     memcpy(s->r, regs, sizeof regs);
     s->nz = nz;
     s->carry = carry;
     s->overflow = overflow;
+}
+
+static void sync_enemy(State *s, u32 unit, int id, int same_map) {
+    Party *p = &s->coop;
+    i32 *mine = p->local + PARTY_HEADER + id * PARTY_STRIDE;
+    const i32 *other = p->remote + PARTY_HEADER + id * PARTY_STRIDE;
+    int kind = get16(s, unit + 2) + 1, max = get32(s, unit + 0x20);
+    int hp = get32(s, unit + 0x1c);
+    if (hp < 0 || get8(s, unit + 0x96) == 4) hp = 0;
+    if (max <= 0 || hp > max) return;
+    if (mine[KIND] != kind || mine[MAX_HP] != max || (!mine[HP] && hp)) {
+        if (!hp) return;
+        memset(mine, 0, PARTY_STRIDE * sizeof *mine);
+        mine[KIND] = kind;
+        mine[GENERATION] = ++p->generation;
+        mine[MAX_HP] = max;
+    }
+    mine[X] = (int16_t)get16(s, unit + 0x92);
+    mine[Y] = (int16_t)get16(s, unit + 0x94);
+    // Track only HP lost since the last merge. Remote damage is never echoed.
+    if (mine[HP] > hp && mine[PARTNER]) {
+        int delta = mine[HP] - hp;
+        if (mine[DEALT] <= INT32_MAX - delta) mine[DEALT] += delta;
+    }
+    mine[HP] = hp;
+    if (!same_map || !hp || other[KIND] != kind || other[MAX_HP] != max ||
+        other[GENERATION] <= 0 || other[HP] < 0 || other[HP] > max || other[DEALT] < 0 ||
+        tile(s, other[X], other[Y]) < 0 || abs(mine[X] - other[X]) > 144 || abs(mine[Y] - other[Y]) > 144) return;
+    if (mine[PARTNER] != other[GENERATION]) {
+        if (!other[HP]) return;
+        mine[PARTNER] = other[GENERATION];
+        mine[DEALT] = 0;
+        p->applied[id] = 0;
+    }
+    if (other[PARTNER] != mine[GENERATION] || other[DEALT] < p->applied[id]) return;
+    if (p->role == 2 && other[HP]) align_enemy(s, unit, mine, other);
+    int damage = other[DEALT] - p->applied[id];
+    p->applied[id] = other[DEALT];
+    // When joining a fight already in progress, converge on the lower HP
+    // without ever healing a monster or counting the same damage twice.
+    if (damage < hp - other[HP]) damage = hp - other[HP];
+    if (damage > hp) damage = hp;
+    if (damage) {
+        mine[HP] -= damage;
+        put32(s, unit + 0x1c, mine[HP]);
+        apply_damage(s, unit, damage);
+    }
+}
+
+void playtest_party_tick(State *s) {
+    Party *p = &s->coop;
+    u32 hero = get32(s, ADDR_unitIndex), slot = get8(s, ADDR_currentSavePos);
+    if (!hero || slot >= 3 || (i32)get32(s, hero + 0x1c) <= 0) return;
+    p->slot = slot + 1;
+    int map = get16(s, ADDR_currentFieldMap);
+    if (p->map != map) {
+        memset(p->local, 0, sizeof p->local);
+        p->map = map;
+    }
+    i32 *local = p->local;
+    local[2] = map;
+    local[3] = (int16_t)get16(s, hero + 0x92);
+    local[4] = (int16_t)get16(s, hero + 0x94);
+    local[5] = get32(s, hero + 0x1c);
+    local[6] = get32(s, hero + 0x20);
+    local[7] = get16(s, hero + 0x90);
+    local[8] = get8(s, ADDR_heroID);
+    local[9] = get8(s, hero + 0x97);
+    local[10] = get8(s, hero + 0x96);
+    if (!p->role) return;
+    int same = p->remote[1] > 0 && p->remote[2] == map;
+    u32 count = get8(s, ADDR_unitIndexCount + 1);
+    int seen[PARTY_ENEMIES] = {0};
+    for (u32 i = 0; i < count && i < PARTY_ENEMIES; ++i) {
+        u32 unit = get32(s, ADDR_unitIndex + 0xa0 + 4 * i);
+        if (!unit) continue;
+        u32 id = get8(s, unit);
+        if (id >= PARTY_ENEMIES) continue;
+        seen[id] = 1;
+        sync_enemy(s, unit, id, same);
+    }
+    for (int id = 0; id < PARTY_ENEMIES; ++id) {
+        i32 *record = local + PARTY_HEADER + id * PARTY_STRIDE;
+        // Retain final damage until the slot is reused, even if TCP skips frames.
+        if (!seen[id] && record[HP]) record[KIND] = 0;
+    }
 }

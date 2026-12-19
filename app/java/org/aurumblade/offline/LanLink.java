@@ -2,50 +2,57 @@ package org.aurumblade.offline;
 
 import java.io.*;
 import java.net.*;
-import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
-/** One host and one companion. A frame is acknowledged by the next input
- * sample, so neither end accumulates a queue of obsolete video or commands. */
+/** Both phones run the full game. Only the newest field snapshot is exchanged;
+ * cumulative per-monster damage tolerates skipped and repeated packets. */
 final class LanLink implements Closeable {
-    private static final int MAGIC = 0x41424c31; // ABL1
-    private static final int MAX_JPEG = 256 * 1024;
-    static final class Frame {
-        final int width;
-        final int[] state;
-        final byte[] jpeg;
-        Frame(int width, int[] state, byte[] jpeg) {
-            this.width = width;
-            this.state = state;
-            this.jpeg = jpeg;
-        }
-    }
+    private static final int MAGIC = 0x41424c32; // ABL2, incompatible with the old screen stream
+    static final int WORDS = 13 + 40 * 8; // native/machine.h: PARTY_WORDS
+    static final int SLOT = 1, MAP = 2, X = 3, Y = 4, HP = 5, MAX_HP = 6,
+            LEVEL = 7, CLASS = 8, DIRECTION = 9, ACTION = 10, CAMERA_X = 11, CAMERA_Y = 12;
+    private static final int[] IDLE = new int[WORDS];
+
     interface Events {
         void listening(int port);
         void connected(boolean ready);
-        void received(Frame frame) throws IOException;
         void error(String reason);
     }
 
     private final Events events;
-    private final ArrayBlockingQueue<Frame> frames = new ArrayBlockingQueue<>(1);
+    private volatile int[] local = IDLE, remote;
+    private volatile long lastTick;
     private volatile ServerSocket server;
     private volatile Socket peer;
     private volatile boolean closed;
     volatile boolean paired;
-    volatile int controls;
-    private volatile long lastInput;
-
     LanLink(Events events) { this.events = events; }
 
-    int sample() {
-        if (!paired) return -1;
-        return System.nanoTime() - lastInput < 500_000_000L ? controls : 0;
+    // Published arrays are immutable. Neither the renderer nor the networking
+    // thread waits for the other device to finish a menu, load or cutscene.
+    void offer(int[] state) {
+        if (state.length != WORDS) throw new IllegalArgumentException();
+        local = state;
+        lastTick = System.nanoTime();
     }
 
-    void offer(Frame frame) {
-        if (!paired || frame.jpeg.length > MAX_JPEG) return;
-        frames.poll();
-        frames.offer(frame);
+    void idle() { local = IDLE; }
+    int[] sample() { return paired ? remote : null; }
+
+    private void write(DataOutputStream out) throws IOException {
+        int[] state = System.nanoTime() - lastTick < 750_000_000L ? local : IDLE;
+        for (int word : state) out.writeInt(word);
+        out.flush();
+    }
+
+    private void read(DataInputStream in) throws IOException {
+        int[] state = new int[WORDS];
+        for (int i = 0; i < WORDS; i++) state[i] = in.readInt();
+        if (state[SLOT] < 0 || state[SLOT] > 3 || state[MAP] < 0 || state[MAP] >= 278 ||
+                state[X] < -1024 || state[X] > 2048 || state[Y] < -1024 || state[Y] > 2048 ||
+                state[CLASS] < 0 || state[CLASS] > 2 || state[LEVEL] < 0 || state[LEVEL] > 200)
+            throw new IOException("Invalid player snapshot");
+        remote = state;
     }
 
     static boolean localAddress(InetAddress address) {
@@ -67,7 +74,7 @@ final class LanLink implements Closeable {
                         if (!localAddress(socket.getInetAddress())) continue;
                         socket.setTcpNoDelay(true);
                         socket.setSoTimeout(4000);
-                        DataInputStream in = new DataInputStream(socket.getInputStream());
+                        DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
                         DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
                         if (in.readInt() != MAGIC || in.readInt() != code) {
                             out.writeInt(0);
@@ -77,28 +84,22 @@ final class LanLink implements Closeable {
                         }
                         out.writeInt(MAGIC);
                         out.flush();
-                        controls = 0;
                         paired = true;
                         events.connected(true);
                         while (!closed) {
-                            Frame frame = frames.poll(1, java.util.concurrent.TimeUnit.SECONDS);
-                            if (frame == null) out.writeInt(0); // paused host: heartbeat
-                            else {
-                                out.writeInt(frame.jpeg.length);
-                                out.writeInt(frame.width);
-                                for (int n : frame.state) out.writeInt(n);
-                                out.write(frame.jpeg);
-                            }
-                            out.flush();
-                            controls = in.readUnsignedByte() & 31;
-                            lastInput = System.nanoTime();
+                            long next = System.nanoTime() + 50_000_000L;
+                            write(out);
+                            read(in);
+                            long delay = next - System.nanoTime();
+                            if (delay > 0) TimeUnit.NANOSECONDS.sleep(delay);
                         }
                     } catch (IOException lost) {
                         if (listener.isClosed()) break;
                     } finally {
                         if (paired) {
                             paired = false;
-                            frames.clear();
+                            remote = null;
+                            idle();
                             if (!closed) events.connected(false);
                         }
                     }
@@ -118,10 +119,11 @@ final class LanLink implements Closeable {
                 socket.connect(new InetSocketAddress(address, port), 5000);
                 socket.setTcpNoDelay(true);
                 socket.setSoTimeout(6000);
-                DataOutputStream out = new DataOutputStream(socket.getOutputStream());
+                DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
                 DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
                 out.writeInt(MAGIC);
                 out.writeInt(code);
+                out.flush();
                 if (in.readInt() != MAGIC) {
                     events.error("房间码错误或版本不匹配");
                     return;
@@ -129,18 +131,8 @@ final class LanLink implements Closeable {
                 paired = true;
                 events.connected(true);
                 while (!closed) {
-                    int length = in.readInt();
-                    if (length < 0 || length > MAX_JPEG) throw new IOException();
-                    if (length != 0) {
-                        int width = in.readInt();
-                        if (width != 480 && width != 568) throw new IOException();
-                        int[] state = new int[7];
-                        for (int i = 0; i < state.length; i++) state[i] = in.readInt();
-                        byte[] jpeg = new byte[length];
-                        in.readFully(jpeg);
-                        events.received(new Frame(width, state, jpeg));
-                    }
-                    out.writeByte(controls & 31);
+                    read(in);
+                    write(out);
                 }
             } catch (IOException | SecurityException | IllegalArgumentException e) {
                 if (!closed) events.error(paired ? "与提供方的连接已断开" : "连接失败，请检查房间是否已满或已关闭");

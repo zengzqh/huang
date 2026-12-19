@@ -34,10 +34,11 @@ final class ModMenu {
         button.setText("MOD");
         button.setAlpha(0.75f);
         button.setOnClickListener(v -> new AlertDialog.Builder(activity).setTitle("MOD · 内测工具")
-                .setItems(new String[]{"角色数值", "装备与物品工坊", "WebDAV 备份", "WebDAV 还原"}, (dialog, i) -> {
+                .setItems(new String[]{"角色数值", "装备与物品工坊", "WebDAV 备份", "WebDAV 还原", activity.lan.active() ? "退出联机" : "局域网联机"}, (dialog, i) -> {
                     if (i == 0) readStats();
                     if (i == 1) ForgeDialog.show(activity, view.game);
-                    if (i >= 2) transfer(i == 3);
+                    if (i == 2 || i == 3) transfer(i == 3);
+                    if (i == 4) activity.lan.toggle();
                 }).show());
         button.setOnTouchListener(new View.OnTouchListener() {
             final int slop = ViewConfiguration.get(activity).getScaledTouchSlop();

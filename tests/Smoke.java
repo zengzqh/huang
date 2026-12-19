@@ -69,6 +69,8 @@ public class Smoke extends Engine {
             int descent() { return (int)(px * .25f); }
             float measure(String line, int from, int to) { return fm.stringWidth(line.substring(from, to)); }
             int[] paint(List<String> lines, int color, int w, int h, int dy, int align) {
+                if (lines.toString().contains("骷髅 ( 1/3 )")) assisted = true;
+                if (lines.toString().contains("骷髅 ( 3/3 )")) cleared = true;
                 if (verbose) System.err.println("text("+px+"): " + lines);
                 BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
                 Graphics2D g = image.createGraphics();
@@ -98,38 +100,59 @@ public class Smoke extends Engine {
         ImageIO.write(out, "png", new File(output, name + ".png"));
         System.out.println("frame " + frame + " " + name + ": " + seen + " non-black pixels");
     }
-    private int controls = -1;
-    private boolean title, room;
-    private final int[] companion = new int[7];
+    private boolean cleared, assisted, title;
+    private int role;
+    private Smoke teammate;
+    private final int[] state = new int[LanLink.WORDS];
+
+    private void pairedBattle(String[] args) throws Exception {
+        // Two engines and private directories. Guest attacks alone first;
+        // verify host quest credit before letting both players attack.
+        Smoke guest = new Smoke(assets, new File(output, "guest"));
+        try {
+            guest.start(WIDTH, HEIGHT);
+            for (int i = 2; i < args.length && !args[i].equals("duo"); i++) guest.run(args[i]);
+            if (!title || !guest.title) throw new AssertionError("Missing mode selection");
+            role = 1;
+            guest.role = 2;
+            teammate = guest;
+            guest.teammate = this;
+            for (int i = 0; i < 6; i++) { draw(1); guest.draw(1); }
+            if (state[1] != 1 || guest.state[1] != 1) throw new AssertionError("No active slots");
+            int[] stats = new int[7];
+            if (!guest.character(stats, false)) throw new AssertionError();
+            stats[3] = 45678;
+            if (!guest.character(stats, true)) throw new AssertionError();
+            for (int i = 0; i < 240; i++) {
+                if (i == 40 && !assisted) throw new AssertionError("Host not credited with teammate kills");
+                if (i >= 40 && i % 4 == 0) send(DOWN, WIDTH - 41, 278);
+                if (i >= 40 && i % 4 == 2) send(UP, WIDTH - 41, 278);
+                if (i % 4 == 0) guest.send(DOWN, WIDTH - 41, 278);
+                if (i % 4 == 2) guest.send(UP, WIDTH - 41, 278);
+                guest.draw(1);
+                draw(1);
+                if (cleared && guest.cleared) break;
+            }
+            if (!character(stats, false) || stats[3] == 45678) throw new AssertionError("Shared wallet");
+            if (!cleared || !guest.cleared) throw new AssertionError("Shared kills " + cleared + "/" + guest.cleared);
+            System.out.println("frame paired battle: two local heroes and shared kills OK");
+        } finally { guest.close(); }
+    }
+
     void draw(int count) {
         for (int i = 0; i < count; ++i) {
             ++frame;
             send(DRAW, 0, 0);
             if (PLAYTEST) {
-                coop(controls, companion);
-                if (companion[0] == 1) title = true;
-                if (controls >= 0 && companion[1] > 0 && !room) {
-                    if (!title) throw new AssertionError("Missing mode selection");
-                    room = true;
-                    System.out.println("room: slot " + companion[1]);
-                }
+                coop(role, teammate == null ? null : teammate.state, state);
+                if (state[0] == 1) title = true;
             }
             int err = glError();
             if (err != 0) throw new AssertionError("Frame " + frame + ": GL error 0x" + Integer.toHexString(err));
         }
     }
     void run(String token) throws Exception {
-        if (token.startsWith("pad")) { controls = Integer.parseInt(token.substring(3)); }
-        else if (token.equals("companionMove")) {
-            if (!PLAYTEST) return;
-            controls = 0;
-            draw(3);
-            int x = companion[2];
-            controls = 2;
-            draw(4);
-            if (!room || companion[2] <= x) throw new AssertionError("2P cannot move");
-            controls = -1;
-        } else if (token.equals("mod")) {
+        if (token.equals("mod")) {
             if (!PLAYTEST) return;
             int[] stats = new int[7];
             if (!character(stats, false)) throw new AssertionError("Character not loaded");
@@ -159,7 +182,10 @@ public class Smoke extends Engine {
         Smoke test = new Smoke(new File(args[0]), new File(args[1]));
         try {
             test.start(WIDTH, HEIGHT);
-            for (int i = 2; i < args.length; ++i) test.run(args[i]);
+            for (int i = 2; i < args.length; ++i) {
+                if (args[i].equals("duo")) test.pairedBattle(args);
+                else test.run(args[i]);
+            }
         } finally {
             test.close();
         }

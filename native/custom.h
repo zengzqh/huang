@@ -12,5 +12,5 @@ void playtest_put_item(State *s, u32 id, u32 count);
 
 // hp, mp, level, gold, skill points, max hp, max mp
 int playtest_stats(State *s, i32 values[7], int apply);
-void playtest_companion(State *s);
-void playtest_hit(State *s);
+void playtest_party_tick(State *s);
+void playtest_damage(State *s, u32 unit, u32 amount);

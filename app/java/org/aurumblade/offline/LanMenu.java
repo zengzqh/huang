@@ -2,30 +2,23 @@ package org.aurumblade.offline;
 
 import android.app.AlertDialog;
 import android.content.Context;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.os.Handler;
-import android.os.HandlerThread;
 import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
-import android.view.PixelCopy;
 import android.widget.*;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.net.InetAddress;
 import java.security.SecureRandom;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Only the provider runs the game. DNS-SD advertises the active slot, never
- * its data or pairing code. A guest can send movement and attack buttons only. */
+/** DNS-SD advertises the room, never save contents or the pairing code. */
 @SuppressWarnings("deprecation")
 final class LanMenu {
-    private static final String TYPE = "_aurumcoop._tcp.";
+    private static final String TYPE = "_aurumduo._tcp.";
     private final GameActivity activity;
     private final GameActivity.GameView view;
     private final FrameLayout root;
@@ -51,7 +44,7 @@ final class LanMenu {
     }
 
     boolean active() { return session != null; }
-    boolean guest() { return active() && session.guest; }
+    void toggle() { if (active()) confirmLeave(); else roles(); }
 
     void menu() {
         if (destroyed || activity.isFinishing() || active()) return;
@@ -63,9 +56,9 @@ final class LanMenu {
 
     private void roles() {
         new AlertDialog.Builder(activity).setTitle("局域网联机 · 请连接同一可信 Wi-Fi")
-                .setItems(new String[]{"提供方 · 新建或继续自己的存档", "接受方 · 选择附近联机存档"}, (d, i) -> {
+                .setItems(new String[]{"提供方 · 新建或继续自己的存档", "接受方 · 加入房间，使用自己的角色"}, (d, i) -> {
                     if (i == 0) new AlertDialog.Builder(activity).setTitle("提供方 · 三个存档位")
-                            .setMessage("在接下来的游戏菜单中选择「新游戏」或「继续游戏」，再选择存档位 1、2、3。进入地图后自动开放该存档。\n\n对方凭房间码加入，可看到游戏画面并操控同伴。进度仅由你 SAVE 保存。")
+                            .setMessage("新建或继续本机角色，进入地图后显示房间码。已在游戏中则直接开放房间。\n\n两人各自操作、各自 SAVE，在相同地图会合打怪。")
                             .setNegativeButton("返回", (a, b) -> roles())
                             .setPositiveButton("选择存档", (a, b) -> start(false)).show();
                     else browse();
@@ -86,7 +79,7 @@ final class LanMenu {
                     code.setHint("输入提供方屏幕上的六位房间码");
                     code.setInputType(InputType.TYPE_CLASS_NUMBER);
                     new AlertDialog.Builder(activity).setTitle(info.getServiceName()).setView(code)
-                            .setMessage("你控制蓝色战灵，与提供方共享视野。左侧移动，右侧长按攻击，进度保存在提供方。")
+                            .setMessage("加入后新建或继续本机角色；若已在游戏中则使用当前角色。双方独立视角、背包和存档，进入相同地图后会合。")
                             .setNegativeButton("返回", (a, b) -> browse())
                             .setPositiveButton("加入", (a, b) -> {
                                 String digits = code.getText().toString();
@@ -138,13 +131,12 @@ final class LanMenu {
         root.addView(next.overlay, new FrameLayout.LayoutParams(-1, -1));
         root.addView(banner, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         banner.setText(guest ? "正在连接… · 点此退出" : "提供方 · 请选择新游戏或继续游戏 · 退出");
-        if (guest) view.play(false);
         return next;
     }
 
     void confirmLeave() {
         new AlertDialog.Builder(activity).setTitle("退出局域网联机？")
-                .setMessage("提供方将继续单机游戏，不会自动保存。")
+                .setMessage("退出后双方都能继续单机游玩。进度请各自在本机 SAVE 保存。")
                 .setNegativeButton("取消", null).setPositiveButton("退出联机", (d, i) -> leave()).show();
     }
 
@@ -154,48 +146,44 @@ final class LanMenu {
         session = null;
         unpublish();
         old.link.close();
-        if (old.encoder != null) old.encoder.quitSafely();
         root.removeView(old.overlay);
         root.removeView(banner);
-        if (!destroyed && old.guest) {
-            activity.resumeLocal();
-            menu();
-        }
     }
 
-    void pause() { if (guest()) session.link.controls = 0; }
+    void pause() { if (session != null) session.link.idle(); }
     void destroy() { destroyed = true; stopSearch(); leave(); }
 
-    // Called on the GL thread. Never block a game tick on network or JPEG work.
+    // Both phones always run their own engine with normal touch and audio.
+    private final int[] solo = new int[LanLink.WORDS];
     void afterDraw(Engine game) {
         Session current = session;
-        int[] state = new int[7];
-        game.coop(current == null || current.guest ? -1 : current.link.sample(), state);
-        if (state[0] != 0) ui.post(() -> {
-            if (session != null && !session.guest) leave();
-            menu();
-        });
-        if (current != null && !current.guest) ui.post(() -> {
-            if (session == current) current.frame(state);
-        });
+        boolean online = current != null && current.link.paired;
+        int[] peer = online ? current.link.sample() : null;
+        int[] state = current == null ? solo : new int[LanLink.WORDS];
+        game.coop(online ? (current.guest ? 2 : 1) : 0, peer, state);
+        if (state[0] != 0) {
+            ui.post(() -> {
+                if (session != null) leave();
+                menu();
+            });
+        } else if (current != null) {
+            if (online) current.link.offer(state);
+            ui.post(() -> { if (session == current) current.frame(state, peer); });
+        }
     }
 
     private final class Session implements LanLink.Events {
         final boolean guest;
         final LanLink link = new LanLink(this);
-        final CompanionView overlay;
+        final TeammateView overlay;
         final int code = 100000 + new SecureRandom().nextInt(900000);
         final int room = 1000 + new SecureRandom().nextInt(9000);
         int slot, port;
-        HandlerThread encoder;
-        Handler worker;
-        Bitmap capture;
-        volatile boolean copying;
-        volatile boolean pendingDisplay;
+        String status = "";
 
         Session(boolean guest) {
             this.guest = guest;
-            overlay = new CompanionView(activity, view.canvasWidth, guest ? link : null);
+            overlay = new TeammateView(activity, view.canvasWidth, guest ? "1P" : "2P");
         }
 
         void resolve(NsdServiceInfo info, int pin) {
@@ -215,33 +203,27 @@ final class LanMenu {
             } catch (RuntimeException e) { error("无法解析附近房间"); }
         }
 
-        void frame(int[] state) {
-            if (state[1] != 0 && slot != state[1]) {
+        void frame(int[] state, int[] peer) {
+            if (state[LanLink.SLOT] != 0 && slot != state[LanLink.SLOT]) {
                 if (slot != 0) { leave(); toast("切换存档，房间已关闭"); return; }
-                slot = state[1];
-                link.host(code);
+                slot = state[LanLink.SLOT];
+                if (!guest) link.host(code);
             }
             if (!link.paired) return;
-            overlay.display(null, view.canvasWidth, state);
-            if (copying || !view.getHolder().getSurface().isValid()) return;
-            if (encoder == null) {
-                encoder = new HandlerThread("LAN capture");
-                encoder.start();
-                worker = new Handler(encoder.getLooper());
-                capture = Bitmap.createBitmap(view.canvasWidth, 320, Bitmap.Config.ARGB_8888);
+            boolean here = state[LanLink.SLOT] > 0;
+            boolean there = peer != null && peer[LanLink.SLOT] > 0;
+            boolean together = here && there && state[LanLink.MAP] == peer[LanLink.MAP];
+            overlay.display(state, together ? peer : null);
+            String next;
+            if (slot == 0) next = "已连接 · 请新建或继续本机角色";
+            else if (!there) next = "等待队友进入地图";
+            else if (!here) next = "联机中 · 本机存档 " + slot;
+            else if (!together) next = "本机地图 " + state[LanLink.MAP] + " · 队友地图 " + peer[LanLink.MAP];
+            else next = "同图合作 · 队友 Lv." + peer[LanLink.LEVEL] + "  HP " + peer[LanLink.HP];
+            if (!next.equals(status)) {
+                status = next;
+                banner.setText(next + " · 退出");
             }
-            copying = true;
-            try {
-                // SurfaceView only: no dialogs, WebDAV credentials or system UI.
-                PixelCopy.request(view, capture, result -> {
-                    try {
-                        if (result != PixelCopy.SUCCESS || session != this) return;
-                        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-                        if (capture.compress(Bitmap.CompressFormat.JPEG, 80, bytes))
-                            link.offer(new LanLink.Frame(view.canvasWidth, state, bytes.toByteArray()));
-                    } finally { copying = false; }
-                }, worker);
-            } catch (IllegalArgumentException unavailable) { copying = false; }
         }
 
         @Override public void listening(int port) {
@@ -274,27 +256,11 @@ final class LanMenu {
                 if (session != this) return;
                 if (ready) {
                     if (!guest) unpublish();
-                    banner.setText(guest ? "接受方 · 2P 战灵 · 退出" : "提供方 · 存档 " + slot + " · 双人合作中 · 退出");
+                    status = "";
                 } else {
-                    overlay.display(null, view.canvasWidth, null);
+                    overlay.display(null, null);
                     publish();
                 }
-            });
-        }
-
-        @Override public void received(LanLink.Frame frame) throws IOException {
-            if (pendingDisplay) return;
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(frame.jpeg, 0, frame.jpeg.length, bounds);
-            if (bounds.outWidth != frame.width || bounds.outHeight != 320 || !"image/jpeg".equals(bounds.outMimeType))
-                throw new IOException("Invalid frame");
-            Bitmap image = BitmapFactory.decodeByteArray(frame.jpeg, 0, frame.jpeg.length);
-            if (image == null) throw new IOException("Invalid JPEG");
-            pendingDisplay = true;
-            ui.post(() -> {
-                if (session == this) overlay.display(image, frame.width, frame.state);
-                pendingDisplay = false;
             });
         }
 
