@@ -1,5 +1,5 @@
 #pragma once
-#include "game.h"
+#include "custom.h"
 
 // Only the isolated --playtest build includes this file. A new character
 // normally has no currency and cannot make the first offline Gem purchase.

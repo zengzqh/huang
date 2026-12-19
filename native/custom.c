@@ -1,6 +1,5 @@
-// Offline playtest rule tweaks and the data side of the "custom item" panel.
-// Built only for --playtest. Everything written here goes through the game's
-// inventory routines and persistent item fields; the normal build is untouched.
+// Playtest-only inventory, character and companion mechanics.
+#include <stdlib.h>
 #include "custom.h"
 
 static const u32 weapon_ids[] = {
@@ -185,4 +184,69 @@ int playtest_stats(State *s, i32 values[7], int apply) {
     put32(s, ADDR_myMoney, values[3]);
     put32(s, hero + 0xc4, values[4]);
     return 1;
+}
+
+// Player 2 is a summoned spirit, not a second unitIndex[0]. It has its own
+// position and attack timer; the summoner owns kills, drops and progression.
+// Only called during an actual leader tick (never menus, cutscenes or loading).
+static int walkable(State *s, int x, int y) {
+    // cPtO divides pixels by 18; checkPositionMove uses a 51-row tile stride.
+    if (x < 0 || y < 0) return 0;
+    x /= 18;
+    y /= 18;
+    return (u32)x < get8(s, ADDR_fieldMap + 0x5155) && (u32)y < get8(s, ADDR_fieldMap + 0x5156) &&
+           get8(s, ADDR_fieldMap + 13 + 51 * x + y) == 0;
+}
+
+void playtest_companion(State *s) {
+    u32 hero = get32(s, ADDR_unitIndex), slot = get8(s, ADDR_currentSavePos);
+    if (!hero || slot >= 3 || (i32)get32(s, hero + 0x1c) <= 0) return;
+    s->coop.slot = slot + 1;
+    int keys = s->coop.controls;
+    if (keys < 0) return;
+    int hx = (int16_t)get16(s, hero + 0x92), hy = (int16_t)get16(s, hero + 0x94);
+    int map = get16(s, ADDR_currentFieldMap);
+    if (!s->coop.active || map != s->coop.map || abs(s->coop.x - hx) > 175 || abs(s->coop.y - hy) > 124) {
+        s->coop.active = 1;
+        s->coop.map = map;
+        s->coop.x = walkable(s, hx + 24, hy) ? hx + 24 : hx;
+        s->coop.y = hy;
+        s->coop.cooldown = 0;
+    }
+    int dx = !!(keys & 2) - !!(keys & 1), dy = !!(keys & 8) - !!(keys & 4);
+    int speed = dx && dy ? 3 : 4;
+    int x = s->coop.x + dx * speed, y = s->coop.y + dy * speed;
+    if (abs(x - hx) <= 170 && walkable(s, x, s->coop.y)) s->coop.x = x;
+    if (abs(y - hy) <= 120 && walkable(s, s->coop.x, y)) s->coop.y = y;
+    if (s->coop.cooldown) --s->coop.cooldown;
+    if (!(keys & 16) || s->coop.cooldown) return;
+
+    // Same enemy group and dead-state check as hitSwordAttack. Select the
+    // closest living hostile within a 96-pixel spell radius.
+    u32 target = 0, count = get8(s, ADDR_unitIndexCount + 1);
+    int best = 96 * 96 + 1;
+    for (u32 i = 0; i < count && i < 40; ++i) {
+        u32 enemy = get32(s, ADDR_unitIndex + 0xa0 + 4 * i);
+        if (!enemy || get8(s, enemy + 0x96) == 4 || (i32)get32(s, enemy + 0x1c) <= 0) continue;
+        int ex = (int16_t)get16(s, enemy + 0x92), ey = (int16_t)get16(s, enemy + 0x94);
+        int a = ex - s->coop.x, b = ey - s->coop.y;
+        if (abs(a) > 96 || abs(b) > 96 || a * a + b * b >= best) continue;
+        best = a * a + b * b;
+        target = enemy;
+        s->coop.target_x = ex;
+        s->coop.target_y = ey;
+    }
+    if (!target) return;
+    s->coop.cooldown = 12;
+    // The hook runs inside translated code. Preserve the caller's registers
+    // and flags around the original damage / quest / loot resolver.
+    u32 regs[15], nz = s->nz, carry = s->carry, overflow = s->overflow;
+    memcpy(regs, s->r, sizeof regs);
+    s->r[0] = hero;
+    s->r[1] = target;
+    playtest_hit(s);
+    memcpy(s->r, regs, sizeof regs);
+    s->nz = nz;
+    s->carry = carry;
+    s->overflow = overflow;
 }

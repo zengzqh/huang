@@ -191,7 +191,11 @@ def emit_op(addr, op, args):
 
 
 def playtest_call(caller, callee, call):
-    """Instrument only committed local transactions. Never synthesize a payment result."""
+    """Instrument title, field ticks and committed local transactions."""
+    if caller in ('gameTitleTouch', 'gameTitleKey') and callee == 'setGameStatusGameMenu':
+        return call + ' s->coop.menu = 1;'
+    if caller == 'updateGamePlaying' and callee == 'updateOurLeader':
+        return call + ' playtest_companion(s);'
     if caller == 'updateGamePlaying' and callee == 'setNewUnitAndItem':
         return call + ' playtest_starter(s);'
 
@@ -336,7 +340,9 @@ def translate(data, out, playtest=False):
             if sym.name in ('m_aszLocalizedStr', 'nLocalizedStringIndex', 'myMoney', 'myGEM',
                             'mainItemInven', 'equipItemInven', 'currentMainInvenSize',
                             'stuffItemInven', 'currentStuffInvenSize', 'ITEM_USE_EFFECT_DATA',
-                            'unitIndex', 'heroStr', 'heroDex', 'heroInt', 'heroVit'):
+                            'unitIndex', 'unitIndexCount', 'currentFieldMap', 'fieldMap',
+                            'currentSavePos', 'g_nCameraX', 'g_nCameraY',
+                            'heroStr', 'heroDex', 'heroInt', 'heroVit'):
                 h.write(f'#define ADDR_{sym.name} {sym["st_value"]:#x}u\n')
         h.write('enum Service {\n')
         for name in sorted(hooks):
@@ -356,6 +362,8 @@ def translate(data, out, playtest=False):
         for label, fn in roots.items():
             f.write(f'void game_{label}(State *s) {{ g_{fn:x}(s); }}\n')
         if playtest:
+            assert by_name['normalHitUnit'] in functions
+            f.write(f'void playtest_hit(State *s) {{ g_{by_name["normalHitUnit"]:x}(s); }}\n')
             # Use the game's own insertion routine instead of hand-building an
             # inventory slot: it searches a free index, calls setItem for the
             # id dependent fields and updates the size counters.

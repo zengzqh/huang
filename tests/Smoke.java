@@ -98,16 +98,38 @@ public class Smoke extends Engine {
         ImageIO.write(out, "png", new File(output, name + ".png"));
         System.out.println("frame " + frame + " " + name + ": " + seen + " non-black pixels");
     }
+    private int controls = -1;
+    private boolean title, room;
+    private final int[] companion = new int[7];
     void draw(int count) {
         for (int i = 0; i < count; ++i) {
             ++frame;
             send(DRAW, 0, 0);
+            if (PLAYTEST) {
+                coop(controls, companion);
+                if (companion[0] == 1) title = true;
+                if (controls >= 0 && companion[1] > 0 && !room) {
+                    if (!title) throw new AssertionError("Missing mode selection");
+                    room = true;
+                    System.out.println("room: slot " + companion[1]);
+                }
+            }
             int err = glError();
             if (err != 0) throw new AssertionError("Frame " + frame + ": GL error 0x" + Integer.toHexString(err));
         }
     }
     void run(String token) throws Exception {
-        if (token.equals("mod")) {
+        if (token.startsWith("pad")) { controls = Integer.parseInt(token.substring(3)); }
+        else if (token.equals("companionMove")) {
+            if (!PLAYTEST) return;
+            controls = 0;
+            draw(3);
+            int x = companion[2];
+            controls = 2;
+            draw(4);
+            if (!room || companion[2] <= x) throw new AssertionError("2P cannot move");
+            controls = -1;
+        } else if (token.equals("mod")) {
             if (!PLAYTEST) return;
             int[] stats = new int[7];
             if (!character(stats, false)) throw new AssertionError("Character not loaded");

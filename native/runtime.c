@@ -438,6 +438,7 @@ void run_game(State *s, int action, i32 x, i32 y) {
 
         break;
     case 1:
+        s->coop.slot = 0;
         game_draw(s);
 #ifdef PLAYTEST
         // 属性点, 技能点 and the stat ceiling are refreshed every frame so a

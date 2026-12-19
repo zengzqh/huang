@@ -47,7 +47,8 @@ def verify(apk, aapt, playtest=False):
         symbols = {s.name for s in lib.get_section_by_name('.dynsym').iter_symbols()}
         for method in ('create', 'step', 'dispose'):
             assert 'Java_org_aurumblade_offline_Engine_' + method in symbols
-        assert ('Java_org_aurumblade_offline_Engine_character' in symbols) == playtest
+        for method in ('character', 'coopFrame'):
+            assert ('Java_org_aurumblade_offline_Engine_' + method in symbols) == playtest
         assert not symbols.intersection({'socket', 'connect', 'dlopen'})
     print('OK: API 34, ARM64 only, GLES 1.1, 3181 original game assets, expected permissions')
 

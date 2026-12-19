@@ -24,6 +24,7 @@ import javax.microedition.khronos.opengles.GL10;
 
 public final class GameActivity extends Activity {
     private GameView view;
+    LanMenu lan;
     private boolean resumed;
     private AlertDialog confirmation;
 
@@ -33,6 +34,7 @@ public final class GameActivity extends Activity {
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(Color.BLACK);
         view = new GameView();
+        if (Engine.PLAYTEST) lan = new LanMenu(this, view, frame);
         frame.addView(view, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         if (Engine.PLAYTEST) frame.addView(new ModMenu(this, view).button(), new FrameLayout.LayoutParams(-2, -2,
                 Gravity.TOP | Gravity.START));
@@ -44,6 +46,7 @@ public final class GameActivity extends Activity {
     }
 
     private void confirmExit() {
+        if (lan != null && lan.active()) { lan.confirmLeave(); return; }
         if (confirmation != null && confirmation.isShowing()) return;
         confirmation = new AlertDialog.Builder(this).setTitle("退出黄金之剑？")
                 .setMessage("尚未保存的进度会丢失。")
@@ -70,8 +73,16 @@ public final class GameActivity extends Activity {
         view.play(resumed && focused);
     }
 
+    void resumeLocal() { view.play(resumed && hasWindowFocus()); }
+
+    @Override protected void onDestroy() {
+        if (lan != null) lan.destroy();
+        super.onDestroy();
+    }
+
     @Override protected void onPause() {
         resumed = false;
+        if (lan != null) lan.pause();
         view.play(false);
         view.onPause();
         super.onPause();
@@ -86,7 +97,7 @@ public final class GameActivity extends Activity {
 
     final class GameView extends GLSurfaceView implements GLSurfaceView.Renderer {
         private static final int HEIGHT = 320;
-        private final int canvasWidth;
+        final int canvasWidth;
         final AndroidEngine game = new AndroidEngine(GameActivity.this);
         private final SparseArray<Point> fingers = new SparseArray<>(2);
         private boolean playing;
@@ -123,6 +134,7 @@ public final class GameActivity extends Activity {
         };
 
         void play(boolean active) {
+            if (active && lan != null && lan.guest()) return;
             if (playing == active || failed) return;
             playing = active;
             if (active) {
@@ -137,6 +149,7 @@ public final class GameActivity extends Activity {
 
         @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
             try {
+                if (Engine.PLAYTEST) SaveParts.recover(getFilesDir());
                 game.start(canvasWidth, HEIGHT);
             } catch (Exception e) { report(e); }
         }
@@ -145,8 +158,26 @@ public final class GameActivity extends Activity {
 
         @Override public void onDrawFrame(GL10 gl) {
             if (failed) return;
-            try { game.send(Engine.DRAW, 0, 0); }
+            try {
+                game.send(Engine.DRAW, 0, 0);
+                if (lan != null) lan.afterDraw(game);
+            }
             catch (Exception e) { report(e); }
+        }
+
+        void restore(SaveParts parts, int mask) {
+            play(false);
+            queueEvent(() -> {
+                try {
+                    parts.restore(getFilesDir(), mask);
+                    failed = true; // prevent old state from writing over restored files
+                    runOnUiThread(() -> {
+                        if (isDestroyed() || isFinishing()) return;
+                        android.widget.Toast.makeText(GameActivity.this, "还原完成", android.widget.Toast.LENGTH_SHORT).show();
+                        recreate();
+                    });
+                } catch (Exception e) { report(e); }
+            });
         }
 
         private void input(int action, int x, int y) {

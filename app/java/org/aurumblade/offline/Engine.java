@@ -31,6 +31,11 @@ abstract class Engine {
 
     // Implemented only in the --playtest build; the normal library has no
     // such symbols, so the panel never resolves or runs there.
+    private native void coopFrame(long ptr, int controls, int[] result);
+    final void coop(int controls, int[] result) {
+        if (PLAYTEST && handle != 0) coopFrame(handle, controls, result);
+    }
+
     private native boolean character(long ptr, int[] fields, boolean apply);
     final boolean character(int[] fields, boolean apply) {
         return PLAYTEST && handle != 0 && character(handle, fields, apply);

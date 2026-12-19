@@ -22,6 +22,9 @@ typedef struct {
     // --playtest only: smooth the nearest-neighbour sprite upscaling.
     int sharpen;
     u32 screen_scale, framebuffer;
+    struct {
+        int menu, slot, controls, active, map, x, y, cooldown, target_x, target_y;
+    } coop;
     jmp_buf on_error;
     char error[160];
     u32 last_fn;

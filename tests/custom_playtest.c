@@ -26,6 +26,12 @@ void playtest_put_item(State *s, u32 id, u32 count) {
     put8(s, ADDR_currentMainInvenSize, size + 1);
 }
 
+void playtest_hit(State *s) {
+    assert(s->r[0] == HEAP_BASE && s->r[1] == HEAP_BASE + 480);
+    s->r[0] = 123;
+    s->nz = 9;
+}
+
 int main(void) {
     State s = {0};
     s.mem = calloc(1, MEM_SIZE);
@@ -81,6 +87,16 @@ int main(void) {
     assert(get32(&s, hero + 0x88) == 0 && get32(&s, hero + 0x8c) == 29284);
     stats[0] = 291;
     assert(!playtest_stats(&s, stats, 1));
+    put8(&s, ADDR_unitIndexCount + 1, 1);
+    put32(&s, ADDR_unitIndex + 0xa0, hero + 480);
+    put32(&s, hero + 480 + 0x1c, 99);
+    put8(&s, ADDR_currentSavePos, 2);
+    s.coop.controls = 16;
+    playtest_companion(&s);
+    assert(s.coop.slot == 3 && s.coop.cooldown == 12);
+    assert(s.r[0] == 0 && s.nz == 0);
+    playtest_companion(&s);
+    assert(s.coop.cooldown == 11);
     free(s.mem);
     return 0;
 }

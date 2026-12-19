@@ -34,10 +34,10 @@ final class ModMenu {
         button.setText("MOD");
         button.setAlpha(0.75f);
         button.setOnClickListener(v -> new AlertDialog.Builder(activity).setTitle("MOD · 内测工具")
-                .setItems(new String[]{"角色数值", "装备与物品工坊", "WebDAV 上传存档"}, (dialog, i) -> {
+                .setItems(new String[]{"角色数值", "装备与物品工坊", "WebDAV 备份", "WebDAV 还原"}, (dialog, i) -> {
                     if (i == 0) readStats();
                     if (i == 1) ForgeDialog.show(activity, view.game);
-                    if (i == 2) backup();
+                    if (i >= 2) transfer(i == 3);
                 }).show());
         button.setOnTouchListener(new View.OnTouchListener() {
             final int slop = ViewConfiguration.get(activity).getScaledTouchSlop();
@@ -146,24 +146,28 @@ final class ModMenu {
         });
     }
 
-    private void backup() {
-        if (uploading) { message("存档正在上传中"); return; }
-        Form form = new Form("请先在游戏内 SAVE。仅上传已保存的角色、共享数据和设置，密码不保存。");
-        EditText directory = form.field("已有的 HTTPS WebDAV 目录", InputType.TYPE_CLASS_TEXT |
+    private void transfer(boolean restore) {
+        if (uploading) { message("传输进行中，请稍候。"); return; }
+        if (restore && activity.lan.active()) { message("请先退出联机再还原。"); return; }
+        Form form = new Form(restore ? "仅从可信目录还原。下载后可选择要覆盖的部分。" : "先在游戏内 SAVE。可单独备份角色或共享数据。密码不保存。");
+        EditText directory = form.field("HTTPS WebDAV 目录", InputType.TYPE_CLASS_TEXT |
                 InputType.TYPE_TEXT_VARIATION_URI, activity.getPreferences(0).getString("dav", "https://"));
+        EditText filename = restore ? form.field("备份文件名（含 .zip）", InputType.TYPE_CLASS_TEXT,
+                activity.getPreferences(0).getString("lastZip", "")) : null;
         EditText user = form.field("用户名", InputType.TYPE_CLASS_TEXT, "");
         EditText password = form.field("密码或应用专用密码", InputType.TYPE_CLASS_TEXT |
                 InputType.TYPE_TEXT_VARIATION_PASSWORD, "");
         password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        AlertDialog dialog = form.showDialog("WebDAV 备份", "上传 ZIP");
+        AlertDialog dialog = form.showDialog(restore ? "WebDAV 还原" : "WebDAV 备份", restore ? "下载并选择" : "选择内容");
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String path = directory.getText().toString().trim();
             String login = user.getText().toString().trim(), secret = password.getText().toString();
-            String name = new SimpleDateFormat("'AurumBlade-'yyyyMMdd-HHmmss'.zip'", Locale.US).format(new Date());
+            String name = restore ? filename.getText().toString().trim() :
+                    new SimpleDateFormat("'AurumBlade-'yyyyMMdd-HHmmss'.zip'", Locale.US).format(new Date());
             URL url;
             try { url = WebDav.destination(path, name); }
             catch (IllegalArgumentException | IOException e) {
-                directory.setError("请输入 HTTPS 目录，不含账号、密码或查询参数");
+                message("请输入 HTTPS 目录和有效 ZIP 文件名，不含路径、账号或查询参数");
                 return;
             }
             if (login.isEmpty() || login.contains(":")) { user.setError("请填写有效用户名"); return; }
@@ -171,32 +175,72 @@ final class ModMenu {
             activity.getPreferences(0).edit().putString("dav", path).apply();
             uploading = true;
             dialog.dismiss();
-            message("正在上传存档…");
-            // Take the small local snapshot between game frames, not halfway
-            // through a multi-file SAVE. Only the worker performs network I/O.
-            view.queueEvent(() -> {
+            Runnable read = () -> {
                 try {
-                    byte[] zip = WebDav.snapshot(activity.getFilesDir());
-                    if (zip == null) finishUpload("没有存档，请先在游戏内 SAVE。");
-                    else new Thread(() -> upload(url, login, secret, zip, name), "WebDAV").start();
+                    SaveParts parts = restore ? WebDav.download(url, login, secret) : SaveParts.local(activity.getFilesDir());
+                    activity.runOnUiThread(() -> choose(parts, restore, url, login, secret, name));
                 } catch (IOException | SecurityException e) {
-                    finishUpload("无法读取本地存档。");
+                    finishTransfer(restore ? "下载失败，请检查目录、文件名、账号和备份格式。" : "读取存档失败。");
                 }
-            });
+            };
+            if (restore) {
+                message("正在下载备份…");
+                new Thread(read, "WebDAV GET").start();
+            } else view.queueEvent(read);
         });
     }
 
-    private void upload(URL url, String login, String secret, byte[] zip, String name) {
-        try {
-            int code = WebDav.upload(url, login, secret, zip);
-            finishUpload(code >= 200 && code < 300 ? "上传成功：" + name :
-                    "上传失败（HTTP " + code + "），请检查目录、账号和写入权限。");
-        } catch (IOException | SecurityException e) {
-            finishUpload("上传失败，请检查网络和服务器证书。");
+    private void choose(SaveParts parts, boolean restore, URL url, String login, String secret, String name) {
+        uploading = false;
+        if (activity.isDestroyed() || activity.isFinishing()) return;
+        int available = parts.available();
+        if (available == 0) { message("没有可用数据，请先在游戏内保存。"); return; }
+        String[] labels = new String[Integer.bitCount(available)];
+        int[] bits = new int[labels.length];
+        boolean[] checked = new boolean[labels.length];
+        for (int i = 0, n = 0; i < SaveParts.LABELS.length; i++) if ((available & (1 << i)) != 0) {
+            labels[n] = SaveParts.LABELS[i];
+            bits[n] = 1 << i;
+            checked[n++] = !restore;
         }
+        AlertDialog select = new AlertDialog.Builder(activity).setTitle(restore ? "选择还原内容" : "选择备份内容")
+                .setMultiChoiceItems(labels, checked, (d, i, value) -> checked[i] = value)
+                .setNegativeButton("取消", null).setPositiveButton(restore ? "下一步" : "上传", null).show();
+        select.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            int mask = 0;
+            StringBuilder summary = new StringBuilder();
+            for (int i = 0; i < checked.length; i++) if (checked[i]) {
+                mask |= bits[i];
+                summary.append("\n• ").append(labels[i]);
+            }
+            if (mask == 0) { message("至少选择一项。"); return; }
+            select.dismiss();
+            final int selected = mask;
+            if (restore) {
+                new AlertDialog.Builder(activity).setTitle("确认覆盖本地数据？")
+                        .setMessage(name + summary + "\n\n还原后将重启游戏，未保存进度会丢失。其他存档位不变。")
+                        .setNegativeButton("取消", null).setPositiveButton("覆盖并重启", (d, i) -> {
+                            if (activity.lan.active()) { message("请先退出联机。"); return; }
+                            uploading = true;
+                            view.restore(parts, selected);
+                        }).show();
+                return;
+            }
+            uploading = true;
+            message("正在上传备份…");
+            new Thread(() -> {
+                try {
+                    int code = WebDav.upload(url, login, secret, parts.pack(selected));
+                    if (code == 200 || code == 201 || code == 204) {
+                        activity.getPreferences(0).edit().putString("lastZip", name).apply();
+                        finishTransfer("上传成功：" + name);
+                    } else finishTransfer("上传失败（HTTP " + code + "）");
+                } catch (IOException | SecurityException e) { finishTransfer("上传失败，请检查网络和服务器证书。"); }
+            }, "WebDAV PUT").start();
+        });
     }
 
-    private void finishUpload(String status) {
+    private void finishTransfer(String status) {
         activity.runOnUiThread(() -> { uploading = false; message(status); });
     }
 }
